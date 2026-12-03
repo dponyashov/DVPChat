@@ -29,7 +29,7 @@ export function mountChat(container: HTMLElement, options: MountChatOptions) {
 (window as any).EnterpriseChat = { mount: mountChat };
 
 // 2. Автозапуск в самостоятельном режиме (через Keycloak), если на странице есть #root
-const standaloneContainer = document.getElementById("root");
+const standaloneContainer = document.getElementById("chat-standalone-root");
 if (standaloneContainer) {
   const userManager = new UserManager({
     authority: `${window.location.origin}/auth/realms/chat`,

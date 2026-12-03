@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, Settings, Users } from "lucide-react";
-import type { ChatItem, UserProfile } from "../types/chat.types";
+import { Lock, Plus, Settings, Users } from "lucide-react";
+import { type ChatItem, type UserProfile } from "../types/chat.types";
 
 interface ChatSidebarProps {
   profile: UserProfile;
@@ -10,6 +10,7 @@ interface ChatSidebarProps {
   onSelectChat: (chatId: string) => void;
   onOpenNewChat: () => void;
   onChangeLanguage: (lang: string) => void;
+  onLockChat: () => void;
 }
 
 export const ChatSidebar: React.FC<ChatSidebarProps> = ({
@@ -19,6 +20,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onSelectChat,
   onOpenNewChat,
   onChangeLanguage,
+  onLockChat,
 }) => {
   const { t } = useTranslation();
   const [showSettings, setShowSettings] = useState(false);
@@ -57,6 +59,13 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
             style={{ padding: 6, cursor: "pointer" }}
           >
             <Settings size={18} />
+          </button>
+          <button
+            onClick={onLockChat}
+            title={t("encryption.lockChat")}
+            style={{ padding: 6, cursor: "pointer", color: "#dc2626" }}
+          >
+            <Lock size={18} />
           </button>
         </div>
       </div>

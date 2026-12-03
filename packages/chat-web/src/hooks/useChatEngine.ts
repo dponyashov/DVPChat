@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { io, Socket } from "socket.io-client";
-import { ChatCryptoService, type UserKeyBundle } from "@chat/core";
+import { ChatCryptoService } from "@chat/core";
 import { ChatApiClient, type TokenProvider } from "../services/api.client";
 import type { RawMessage } from "../components/MessageBubble";
 import type {
@@ -9,6 +9,10 @@ import type {
   SearchUserResult,
   UserProfile,
 } from "../types/chat.types";
+import {
+  KeyStorageService,
+  type StoredCryptoKeys,
+} from "../services/key-storage.service";
 
 export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
   const { t, i18n } = useTranslation();
@@ -19,7 +23,10 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
   );
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [unlockedKeys, setUnlockedKeys] = useState<UserKeyBundle | null>(null);
+  const keyStorage = useMemo(() => new KeyStorageService(), []);
+  const [unlockedKeys, setUnlockedKeys] = useState<StoredCryptoKeys | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
 
   const [chats, setChats] = useState<ChatItem[]>([]);
@@ -34,13 +41,19 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
   useEffect(() => {
     apiClient
       .request<UserProfile>("/api/users/me")
-      .then((user) => {
+      .then(async (user) => {
         setProfile(user);
         if (user.language) i18n.changeLanguage(user.language);
+
+        // Проверяем, сохранены ли ключи на этом устройстве
+        const cachedKeys = await keyStorage.loadKeys(user.id);
+        if (cachedKeys) {
+          setUnlockedKeys(cachedKeys);
+        }
       })
       .catch((err) => console.error("Auth error:", err))
       .finally(() => setLoading(false));
-  }, [apiClient, i18n]);
+  }, [apiClient, i18n, keyStorage]);
 
   // 2. Генерация или разблокировка ключей по PIN-коду
   const submitPin = async (pinCode: string): Promise<string | null> => {
@@ -64,14 +77,19 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
           encryptedPrivateKey: generated.encryptedPrivateKey,
           keySalt: generated.keySalt,
         });
-        setUnlockedKeys(generated.unlockedKeys);
+        const stored = await keyStorage.saveKeys(
+          profile.id,
+          generated.unlockedKeys,
+        );
+        setUnlockedKeys(stored);
       } else {
         const keys = await cryptoService.unlockPrivateKeys(
           profile.encryptedPrivateKey,
           profile.keySalt,
           pinCode,
         );
-        setUnlockedKeys(keys);
+        const stored = await keyStorage.saveKeys(profile.id, keys);
+        setUnlockedKeys(stored);
       }
       return null;
     } catch {
@@ -144,7 +162,7 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
           );
           if (!peer?.user.publicKey) return;
           aesKey = await cryptoService.derivePrivateChatKey(
-            unlockedKeys!.ecdhPrivateJwk,
+            unlockedKeys!.ecdhPrivateKey,
             peer.user.publicKey,
           );
         } else {
@@ -154,7 +172,7 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
           if (!myMember?.encryptedGroupKey) return;
           aesKey = await cryptoService.decryptGroupKey(
             myMember.encryptedGroupKey,
-            unlockedKeys!.rsaPrivateJwk,
+            unlockedKeys!.rsaPrivateKey,
           );
         }
 
@@ -250,6 +268,73 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     socketRef.current?.emit("chat:typing", { chatId: activeChatId, isTyping });
   };
 
+  // Добавить нового участника в существующую группу (с передачей ключа группы)
+  const addGroupMember = async (
+    chatId: string,
+    targetUser: SearchUserResult,
+  ) => {
+    if (!activeChatKey || !targetUser.publicKey) return;
+
+    const encryptedGroupKey = await cryptoService.encryptGroupKeyForMember(
+      activeChatKey,
+      targetUser.publicKey,
+    );
+
+    await apiClient.request(`/api/chats/${chatId}/members`, {
+      method: "POST",
+      body: JSON.stringify({
+        userId: targetUser.id,
+        encryptedGroupKey,
+      }),
+    });
+
+    // Обновляем список чатов, чтобы подтянуть нового участника
+    const updatedChats = await apiClient.request<ChatItem[]>("/api/chats");
+    setChats(updatedChats);
+  };
+
+  // Изменить роль участника (доступно только OWNER)
+  const changeMemberRole = async (
+    chatId: string,
+    targetUserId: string,
+    role: "ADMIN" | "MEMBER" | "READONLY",
+  ) => {
+    await apiClient.request(
+      `/api/chats/${chatId}/members/${targetUserId}/role`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
+      },
+    );
+
+    const updatedChats = await apiClient.request<ChatItem[]>("/api/chats");
+    setChats(updatedChats);
+  };
+
+  // Исключить участника или выйти из группы самому
+  const removeGroupMember = async (chatId: string, targetUserId: string) => {
+    await apiClient.request(`/api/chats/${chatId}/members/${targetUserId}`, {
+      method: "DELETE",
+    });
+
+    if (targetUserId === profile?.id) {
+      // Если пользователь вышел сам — убираем чат из списка
+      setChats((prev) => prev.filter((c) => c.id !== chatId));
+      setActiveChatId(null);
+    } else {
+      const updatedChats = await apiClient.request<ChatItem[]>("/api/chats");
+      setChats(updatedChats);
+    }
+  };
+
+  const lockChat = async () => {
+    if (!profile) return;
+    await keyStorage.clearKeys(profile.id);
+    setUnlockedKeys(null);
+    setActiveChatId(null);
+    setActiveChatKey(null);
+  };
+
   return {
     profile,
     unlockedKeys,
@@ -268,5 +353,9 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     createChat,
     sendMessage,
     sendTyping,
+    addGroupMember,
+    changeMemberRole,
+    removeGroupMember,
+    lockChat,
   };
 }

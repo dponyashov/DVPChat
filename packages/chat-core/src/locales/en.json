@@ -18,7 +18,8 @@
     "pinPlaceholder": "Enter PIN code (min 4 characters)",
     "confirmPin": "Confirm",
     "wrongPin": "Invalid PIN code. Please try again.",
-    "e2eBadge": "Messages are end-to-end encrypted"
+    "e2eBadge": "Messages are end-to-end encrypted",
+    "lockChat": "Lock chat"
   },
   "chats": {
     "title": "Chats",

@@ -9,11 +9,23 @@ export default defineConfig({
       "@chat/core": path.resolve(__dirname, "../chat-core/src/index.ts"),
     },
   },
-  server: {
-    port: 5173,
-    proxy: {
-      "/api": "http://localhost:3000",
-      "/socket.io": { target: "http://localhost:3000", ws: true },
+  define: {
+    "process.env.NODE_ENV": JSON.stringify("production"),
+  },
+  build: {
+    cssCodeSplit: false,
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, "index.html"),
+        widget: path.resolve(__dirname, "src/main.tsx"),
+      },
+      output: {
+        entryFileNames: (chunk) =>
+          chunk.name === "widget"
+            ? "chat-widget.js"
+            : "assets/[name]-[hash].js",
+        assetFileNames: "assets/[name].[ext]",
+      },
     },
   },
 });

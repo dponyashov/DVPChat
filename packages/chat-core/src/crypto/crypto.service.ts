@@ -148,18 +148,21 @@ export class ChatCryptoService {
   // ------------------------------------------------------------------
 
   async derivePrivateChatKey(
-    myPrivateJwk: JsonWebKey,
+    myPrivateKeyOrJwk: JsonWebKey | CryptoKey,
     peerPublicKeyJson: string,
   ): Promise<CryptoKey> {
     const peerPublic: PublicKeyBundle = JSON.parse(peerPublicKeyJson);
 
-    const privKey = await crypto.subtle.importKey(
-      "jwk",
-      myPrivateJwk,
-      { name: "ECDH", namedCurve: "P-256" },
-      false,
-      ["deriveKey"],
-    );
+    const privKey =
+      myPrivateKeyOrJwk instanceof CryptoKey
+        ? myPrivateKeyOrJwk
+        : await crypto.subtle.importKey(
+            "jwk",
+            myPrivateKeyOrJwk,
+            { name: "ECDH", namedCurve: "P-256" },
+            false,
+            ["deriveKey"],
+          );
 
     const pubKey = await crypto.subtle.importKey(
       "jwk",
@@ -177,6 +180,36 @@ export class ChatCryptoService {
       ["encrypt", "decrypt"],
     );
   }
+  // async derivePrivateChatKey(
+  //   myPrivateJwk: JsonWebKey,
+  //   peerPublicKeyJson: string,
+  // ): Promise<CryptoKey> {
+  //   const peerPublic: PublicKeyBundle = JSON.parse(peerPublicKeyJson);
+
+  //   const privKey = await crypto.subtle.importKey(
+  //     "jwk",
+  //     myPrivateJwk,
+  //     { name: "ECDH", namedCurve: "P-256" },
+  //     false,
+  //     ["deriveKey"],
+  //   );
+
+  //   const pubKey = await crypto.subtle.importKey(
+  //     "jwk",
+  //     peerPublic.ecdhPublicJwk,
+  //     { name: "ECDH", namedCurve: "P-256" },
+  //     false,
+  //     [],
+  //   );
+
+  //   return crypto.subtle.deriveKey(
+  //     { name: "ECDH", public: pubKey },
+  //     privKey,
+  //     { name: "AES-GCM", length: 256 },
+  //     false,
+  //     ["encrypt", "decrypt"],
+  //   );
+  // }
 
   // ------------------------------------------------------------------
   // 3. ГРУППОВЫЕ ЧАТЫ (ГЕНЕРАЦИЯ И ОБМЕН КЛЮЧАМИ ГРУППЫ)
@@ -223,15 +256,18 @@ export class ChatCryptoService {
    */
   async decryptGroupKey(
     encryptedGroupKeyBase64: string,
-    myRsaPrivateJwk: JsonWebKey,
+    myRsaPrivateKeyOrJwk: JsonWebKey | CryptoKey,
   ): Promise<CryptoKey> {
-    const rsaPrivKey = await crypto.subtle.importKey(
-      "jwk",
-      myRsaPrivateJwk,
-      { name: "RSA-OAEP", hash: "SHA-256" },
-      false,
-      ["decrypt"],
-    );
+    const rsaPrivKey =
+      myRsaPrivateKeyOrJwk instanceof CryptoKey
+        ? myRsaPrivateKeyOrJwk
+        : await crypto.subtle.importKey(
+            "jwk",
+            myRsaPrivateKeyOrJwk,
+            { name: "RSA-OAEP", hash: "SHA-256" },
+            false,
+            ["decrypt"],
+          );
 
     const rawGroupKey = await crypto.subtle.decrypt(
       { name: "RSA-OAEP" },
@@ -247,6 +283,33 @@ export class ChatCryptoService {
       ["encrypt", "decrypt"],
     );
   }
+
+  // async decryptGroupKey(
+  //   encryptedGroupKeyBase64: string,
+  //   myRsaPrivateJwk: JsonWebKey,
+  // ): Promise<CryptoKey> {
+  //   const rsaPrivKey = await crypto.subtle.importKey(
+  //     "jwk",
+  //     myRsaPrivateJwk,
+  //     { name: "RSA-OAEP", hash: "SHA-256" },
+  //     false,
+  //     ["decrypt"],
+  //   );
+
+  //   const rawGroupKey = await crypto.subtle.decrypt(
+  //     { name: "RSA-OAEP" },
+  //     rsaPrivKey,
+  //     base64ToBuf(encryptedGroupKeyBase64),
+  //   );
+
+  //   return crypto.subtle.importKey(
+  //     "raw",
+  //     rawGroupKey,
+  //     { name: "AES-GCM" },
+  //     true,
+  //     ["encrypt", "decrypt"],
+  //   );
+  // }
 
   // ------------------------------------------------------------------
   // 4. ШИФРОВАНИЕ И РАСШИФРОВКА СООБЩЕНИЙ
