@@ -1,0 +1,258 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ChatType, MemberRole } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  AddGroupMemberDto,
+  CreateGroupChatDto,
+  CreatePrivateChatDto,
+  UpdateMemberRoleDto,
+} from './dto/chats.dto';
+
+@Injectable()
+export class ChatsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
+
+  // 1. Создание или получение существующего приватного чата
+  async getOrCreatePrivateChat(
+    currentUserId: string,
+    dto: CreatePrivateChatDto,
+  ) {
+    if (currentUserId === dto.targetUserId) {
+      throw new BadRequestException('Cannot create private chat with yourself');
+    }
+
+    // Проверяем, существует ли уже приватный чат между этими двумя пользователями
+    const existingChat = await this.prisma.chat.findFirst({
+      where: {
+        type: ChatType.PRIVATE,
+        AND: [
+          { members: { some: { userId: currentUserId } } },
+          { members: { some: { userId: dto.targetUserId } } },
+        ],
+      },
+      include: {
+        members: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                displayName: true,
+                avatarUrl: true,
+                publicKey: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (existingChat) {
+      return existingChat;
+    }
+
+    return this.prisma.chat.create({
+      data: {
+        type: ChatType.PRIVATE,
+        members: {
+          create: [
+            { userId: currentUserId, role: MemberRole.MEMBER },
+            { userId: dto.targetUserId, role: MemberRole.MEMBER },
+          ],
+        },
+      },
+      include: {
+        members: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                displayName: true,
+                avatarUrl: true,
+                publicKey: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  // 2. Создание группового чата
+  async createGroupChat(creatorId: string, dto: CreateGroupChatDto) {
+    const maxMembers = this.config.get<number>('MAX_GROUP_MEMBERS') || 200;
+    if (dto.members.length > maxMembers) {
+      throw new BadRequestException(`Maximum group size is ${maxMembers}`);
+    }
+
+    const creatorEntry = dto.members.find((m) => m.userId === creatorId);
+    if (!creatorEntry) {
+      throw new BadRequestException(
+        'Creator must be included in members with encryptedGroupKey',
+      );
+    }
+
+    return this.prisma.chat.create({
+      data: {
+        type: ChatType.GROUP,
+        title: dto.title,
+        members: {
+          create: dto.members.map((m) => ({
+            userId: m.userId,
+            encryptedGroupKey: m.encryptedGroupKey,
+            role: m.userId === creatorId ? MemberRole.OWNER : MemberRole.MEMBER,
+          })),
+        },
+      },
+      include: {
+        members: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                displayName: true,
+                avatarUrl: true,
+                publicKey: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  // 3. Список всех чатов текущего пользователя + последнее сообщение
+  async getUserChats(userId: string) {
+    return this.prisma.chat.findMany({
+      where: {
+        members: { some: { userId } },
+      },
+      include: {
+        members: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                displayName: true,
+                avatarUrl: true,
+                publicKey: true,
+              },
+            },
+          },
+        },
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
+  // 4. История сообщений чата (курсорная пагинация)
+  async getChatMessages(
+    chatId: string,
+    userId: string,
+    cursor?: string,
+    limit = 50,
+  ) {
+    await this.assertMembership(chatId, userId);
+
+    return this.prisma.message.findMany({
+      where: { chatId },
+      take: limit,
+      ...(cursor && {
+        skip: 1,
+        cursor: { id: cursor },
+      }),
+      orderBy: { createdAt: 'desc' },
+      include: {
+        sender: { select: { id: true, displayName: true, avatarUrl: true } },
+      },
+    });
+  }
+
+  // 5. Добавление участника в группу (доступно OWNER и ADMIN)
+  async addMember(chatId: string, actorId: string, dto: AddGroupMemberDto) {
+    const actor = await this.assertMembership(chatId, actorId);
+    if (actor.chat.type !== ChatType.GROUP) {
+      throw new BadRequestException('Cannot add members to a private chat');
+    }
+    if (actor.role !== MemberRole.OWNER && actor.role !== MemberRole.ADMIN) {
+      throw new ForbiddenException('Only OWNER or ADMIN can add members');
+    }
+
+    return this.prisma.chatMember.create({
+      data: {
+        chatId,
+        userId: dto.userId,
+        encryptedGroupKey: dto.encryptedGroupKey,
+        role: dto.role || MemberRole.MEMBER,
+      },
+    });
+  }
+
+  // 6. Изменение роли участника (доступно только OWNER)
+  async updateMemberRole(
+    chatId: string,
+    actorId: string,
+    targetUserId: string,
+    dto: UpdateMemberRoleDto,
+  ) {
+    const actor = await this.assertMembership(chatId, actorId);
+    if (actor.role !== MemberRole.OWNER) {
+      throw new ForbiddenException('Only OWNER can change member roles');
+    }
+    if (dto.role === MemberRole.OWNER) {
+      throw new BadRequestException('Cannot assign second OWNER directly');
+    }
+
+    return this.prisma.chatMember.update({
+      where: { chatId_userId: { chatId, userId: targetUserId } },
+      data: { role: dto.role },
+    });
+  }
+
+  // 7. Удаление участника из группы или выход из нее
+  async removeMember(chatId: string, actorId: string, targetUserId: string) {
+    const actor = await this.assertMembership(chatId, actorId);
+
+    // Пользователь может выйти сам, либо OWNER/ADMIN могут исключить участника
+    if (actorId !== targetUserId) {
+      if (actor.role !== MemberRole.OWNER && actor.role !== MemberRole.ADMIN) {
+        throw new ForbiddenException(
+          'Insufficient permissions to remove member',
+        );
+      }
+      const target = await this.assertMembership(chatId, targetUserId);
+      if (target.role === MemberRole.OWNER) {
+        throw new ForbiddenException('Cannot remove group OWNER');
+      }
+    }
+
+    return this.prisma.chatMember.delete({
+      where: { chatId_userId: { chatId, userId: targetUserId } },
+    });
+  }
+
+  // Вспомогательная проверка: состоит ли пользователь в чате
+  async assertMembership(chatId: string, userId: string) {
+    const membership = await this.prisma.chatMember.findUnique({
+      where: { chatId_userId: { chatId, userId } },
+      include: { chat: true },
+    });
+
+    if (!membership) {
+      throw new ForbiddenException('You are not a member of this chat');
+    }
+    return membership;
+  }
+}

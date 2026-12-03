@@ -1,0 +1,107 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+
+enum AuthProvider {
+  KEYCLOAK
+  EXTERNAL
+}
+
+enum ChatType {
+  PRIVATE
+  GROUP
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  READONLY
+}
+
+model User {
+  id                  String       @id @default(uuid())
+  provider            AuthProvider
+  oauthSub            String       // ID пользователя из JWT (поле sub)
+  displayName         String
+  avatarUrl           String?
+  language            String       @default("ru") // Язык интерфейса ('ru', 'en', etc.)
+  
+  // Поля для сквозного шифрования (E2EE)
+  publicKey           String?      @db.Text
+  encryptedPrivateKey String?      @db.Text // Зашифрован PIN-кодом на клиенте
+  keySalt             String?      // Соль для деривации ключа из PIN-кода
+
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  memberships         ChatMember[]
+  messages            Message[]
+  devices             UserDevice[]
+
+  // Уникальная связка: один и тот же sub может быть в разных провайдерах
+  @@unique([provider, oauthSub])
+}
+
+model Chat {
+  id        String       @id @default(uuid())
+  type      ChatType
+  title     String?      // Название (для групп)
+  avatarUrl String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  members   ChatMember[]
+  messages  Message[]
+}
+
+model ChatMember {
+  id                String     @id @default(uuid())
+  chatId            String
+  userId            String
+  role              MemberRole @default(MEMBER)
+  
+  // Симметричный ключ группы, зашифрованный публичным ключом этого пользователя
+  encryptedGroupKey String?    @db.Text 
+  joinedAt          DateTime   @default(now())
+
+  chat              Chat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, userId])
+}
+
+model Message {
+  id         String   @id @default(uuid())
+  chatId     String
+  senderId   String
+  
+  // Зашифрованный payload (текст или JSON с S3-ключом файла и его AES-ключом)
+  ciphertext String   @db.Text 
+  iv         String   // Вектор инициализации (Initialization Vector)
+  isEdited   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  chat       Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender     User     @relation(fields: [senderId], references: [id])
+
+  @@index([chatId, createdAt])
+}
+
+// Задел на будущее мобильное приложение (FCM / APNs токены)
+model UserDevice {
+  id        String   @id @default(uuid())
+  userId    String
+  pushToken String   @unique
+  platform  String   // 'web', 'ios', 'android'
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

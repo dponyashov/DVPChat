@@ -1,0 +1,61 @@
+{
+  "common": {
+    "loading": "Loading...",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "search": "Search...",
+    "error": "An error occurred",
+    "online": "Online",
+    "offline": "Offline",
+    "typing": "is typing..."
+  },
+  "encryption": {
+    "setupTitle": "Set Up End-to-End Encryption",
+    "setupDescription": "Create a PIN code to protect your messages. You will need it when signing in from other devices.",
+    "unlockTitle": "Unlock Chats",
+    "unlockDescription": "Enter your encryption PIN code to decrypt your message history.",
+    "pinPlaceholder": "Enter PIN code (min 4 characters)",
+    "confirmPin": "Confirm",
+    "wrongPin": "Invalid PIN code. Please try again.",
+    "e2eBadge": "Messages are end-to-end encrypted"
+  },
+  "chats": {
+    "title": "Chats",
+    "newPrivate": "New Direct Message",
+    "newGroup": "Create Group",
+    "groupTitlePlaceholder": "Group title",
+    "selectMembers": "Select members",
+    "noChats": "No active conversations yet",
+    "noMessages": "No messages yet. Say hello!",
+    "messagePlaceholder": "Type a message or paste a screenshot (Ctrl+V)...",
+    "readOnlyNotice": "You have read-only permissions in this group",
+    "send": "Send"
+  },
+  "groupRoles": {
+    "OWNER": "Owner",
+    "ADMIN": "Admin",
+    "MEMBER": "Member",
+    "READONLY": "Read-only",
+    "addMember": "Add member",
+    "removeMember": "Remove from group",
+    "leaveGroup": "Leave group"
+  },
+  "files": {
+    "attachFile": "Attach file",
+    "uploading": "Encrypting & uploading...",
+    "download": "Download file",
+    "screenshot": "Screenshot",
+    "fileTooLarge": "File exceeds the maximum allowed size"
+  },
+  "settings": {
+    "title": "Profile Settings",
+    "displayName": "Display name",
+    "language": "Interface language",
+    "languages": {
+      "ru": "Русский",
+      "en": "English"
+    },
+    "saved": "Settings saved"
+  }
+}
