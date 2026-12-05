@@ -26,7 +26,7 @@ export class MultiOAuthService {
     const kcIssuer = this.config.get<string>('KEYCLOAK_ISSUER');
     const kcJwks = this.config.get<string>('KEYCLOAK_JWKS_URI');
     if (kcIssuer && kcJwks) {
-      this.providersByIssuer.set(kcIssuer, {
+      const kcConfig: ProviderConfig = {
         provider: AuthProvider.KEYCLOAK,
         issuer: kcIssuer,
         alg: 'RS256',
@@ -36,7 +36,20 @@ export class MultiOAuthService {
           cacheMaxAge: 600_000,
           rateLimit: true,
         }),
-      });
+      };
+
+      this.providersByIssuer.set(kcIssuer, kcConfig);
+
+      // Добавляем внутренний issuer (когда токен получен через chat-api -> http://keycloak:8080/auth)
+      const kcInternalBase = this.config.get<string>('KEYCLOAK_INTERNAL_URL');
+      const kcRealm = this.config.get<string>('KEYCLOAK_REALM') || 'chat';
+      if (kcInternalBase) {
+        const internalIssuer = `${kcInternalBase}/realms/${kcRealm}`;
+        this.providersByIssuer.set(internalIssuer, {
+          ...kcConfig,
+          issuer: internalIssuer,
+        });
+      }
     }
 
     // 2. Самописный OAuth2 основного приложения (HS256, без iss)

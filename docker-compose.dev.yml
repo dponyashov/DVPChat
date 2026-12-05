@@ -115,10 +115,37 @@ services:
     networks:
       - chat-network
 
+  mobile-android-builder:
+    profiles: ["android"]
+    container_name: chat-android
+    build:
+      context: ./packages/chat-mobile
+      dockerfile: Dockerfile.android
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    working_dir: /workspace/packages/chat-mobile/android
+    volumes:
+      - .:/workspace
+      - gradle-cache:/root/.gradle
+    env_file:
+      - .env
+    environment:
+      EXPO_PUBLIC_CHAT_API_URL: ${EXPO_PUBLIC_CHAT_API_URL}
+      EXPO_PUBLIC_KEYCLOAK_URL: ${EXPO_PUBLIC_KEYCLOAK_URL}
+      EXPO_PUBLIC_KEYCLOAK_REALM: ${KEYCLOAK_REALM}
+      EXPO_PUBLIC_KEYCLOAK_CLIENT_ID: ${EXPO_PUBLIC_KEYCLOAK_CLIENT_ID}
+      EXPO_PUBLIC_APP_SCHEME: ${EXPO_PUBLIC_APP_SCHEME}
+      EXPO_PUBLIC_ACCESS_TOKEN_KEY: ${EXPO_PUBLIC_ACCESS_TOKEN_KEY}
+      EXPO_PUBLIC_REFRESH_TOKEN_KEY: ${EXPO_PUBLIC_REFRESH_TOKEN_KEY}
+    command: >
+      bash -c "./gradlew app:assembleDebug --no-daemon"
+
 volumes:
   pg_data:
   redis_data:
   minio_data:
+  gradle-cache:
 
 networks:
   chat-network:

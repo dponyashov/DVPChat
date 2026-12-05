@@ -86,4 +86,12 @@ export class UsersService {
     if (!user) throw new NotFoundException('Target user not found');
     return user;
   }
+
+  async registerDevice(userId: string, pushToken: string, platform: string) {
+    return this.prisma.userDevice.upsert({
+      where: { pushToken },
+      update: { userId, platform },
+      create: { userId, pushToken, platform },
+    });
+  }
 }

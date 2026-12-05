@@ -63,5 +63,19 @@
       "en": "English"
     },
     "saved": "Настройки сохранены"
+  },
+  "auth": {
+    "welcomeTitle": "Корпоративный мессенджер",
+    "welcomeSubtitle": "Войдите или создайте учетную запись для начала работы",
+    "loginTitle": "Вход в чат",
+    "registerTitle": "Регистрация",
+    "emailPlaceholder": "Email",
+    "displayNamePlaceholder": "Имя и фамилия (например, Иван Иванов)",
+    "passwordPlaceholder": "Пароль (минимум 6 символов)",
+    "loginButton": "Войти",
+    "registerButton": "Создать аккаунт",
+    "switchToRegister": "Нет аккаунта? Зарегистрироваться",
+    "switchToLogin": "Уже есть аккаунт? Войти",
+    "logout": "Выйти из аккаунта"
   }
 }

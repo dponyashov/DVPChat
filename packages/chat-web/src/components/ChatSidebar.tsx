@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Lock, Plus, Settings } from "lucide-react";
+import { Lock, LogOut, Plus, Settings } from "lucide-react";
 import { type ChatItem, type UserProfile } from "../types/chat.types";
 import { ChatApiClient } from "../services/api.client";
 import { ProfileSettingsPanel } from "./ProfileSettingsPanel";
@@ -20,6 +20,7 @@ interface ChatSidebarProps {
   }) => Promise<void>;
   onUploadAvatar: (file: File) => Promise<void>;
   onLockChat: () => void;
+  onLogout?: () => void;
 }
 
 export const ChatSidebar: React.FC<ChatSidebarProps> = ({
@@ -33,9 +34,15 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onUpdateProfile,
   onUploadAvatar,
   onLockChat,
+  onLogout,
 }) => {
   const { t } = useTranslation();
   const [showSettings, setShowSettings] = useState(false);
+
+  const handleLogoutClick = () => {
+    onLockChat(); // Очищаем ключи E2EE из IndexedDB перед выходом
+    onLogout?.();
+  };
 
   return (
     <div className="ec-sidebar">
@@ -66,6 +73,16 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
               className="ec-btn-icon ec-btn-icon-danger"
             >
               <Lock size={18} />
+            </button>
+          )}
+          {onLogout && (
+            <button
+              type="button"
+              onClick={handleLogoutClick}
+              title={t("auth.logout")}
+              className="ec-btn-icon ec-btn-icon-danger"
+            >
+              <LogOut size={18} />
             </button>
           )}
         </div>

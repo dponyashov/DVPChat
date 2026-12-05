@@ -13,9 +13,14 @@ import { MessageInput } from "./components/MessageInput";
 interface ChatAppProps {
   apiUrl: string;
   getAccessToken: TokenProvider;
+  onLogout?: () => void;
 }
 
-export const ChatApp: React.FC<ChatAppProps> = ({ apiUrl, getAccessToken }) => {
+export const ChatApp: React.FC<ChatAppProps> = ({
+  apiUrl,
+  getAccessToken,
+  onLogout,
+}) => {
   const { t } = useTranslation();
   const engine = useChatEngine(apiUrl, getAccessToken);
   const [showNewChat, setShowNewChat] = useState(false);
@@ -66,6 +71,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({ apiUrl, getAccessToken }) => {
         onUpdateProfile={engine.updateProfile}
         onUploadAvatar={engine.uploadAvatar}
         onLockChat={engine.lockChat}
+        onLogout={onLogout}
       />
 
       <div className="ec-main">

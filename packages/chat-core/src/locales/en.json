@@ -63,5 +63,19 @@
       "en": "English"
     },
     "saved": "Settings saved"
+  },
+  "auth": {
+    "welcomeTitle": "Enterprise Messenger",
+    "welcomeSubtitle": "Sign in or create an account to get started",
+    "loginTitle": "Sign In",
+    "registerTitle": "Create Account",
+    "emailPlaceholder": "Email",
+    "displayNamePlaceholder": "First and last name (e.g., John Doe)",
+    "passwordPlaceholder": "Password (min 6 characters)",
+    "loginButton": "Sign In",
+    "registerButton": "Sign Up",
+    "switchToRegister": "Don't have an account? Register",
+    "switchToLogin": "Already have an account? Sign In",
+    "logout": "Log out"
   }
 }

@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Patch,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -41,5 +42,17 @@ export class UsersController {
   @Get(':id/public-key')
   getPublicKey(@Param('id') id: string) {
     return this.usersService.getPublicKey(id);
+  }
+
+  @Post('me/devices')
+  registerDevice(
+    @CurrentUser() user: User,
+    @Body() body: { pushToken: string; platform: 'ios' | 'android' | 'web' },
+  ) {
+    return this.usersService.registerDevice(
+      user.id,
+      body.pushToken,
+      body.platform,
+    );
   }
 }

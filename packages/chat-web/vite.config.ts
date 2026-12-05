@@ -2,15 +2,18 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react()],
+  envDir: "../../",
   resolve: {
     alias: {
       "@chat/core": path.resolve(__dirname, "../chat-core/src/index.ts"),
     },
   },
   define: {
-    "process.env.NODE_ENV": JSON.stringify("production"),
+    "process.env.NODE_ENV": JSON.stringify(
+      command === "build" ? "production" : "development",
+    ),
   },
   build: {
     cssCodeSplit: false,
@@ -28,4 +31,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

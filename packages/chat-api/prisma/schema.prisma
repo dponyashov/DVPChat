@@ -12,6 +12,7 @@ datasource db {
 enum AuthProvider {
   KEYCLOAK
   EXTERNAL
+  LOCAL
 }
 
 enum ChatType {

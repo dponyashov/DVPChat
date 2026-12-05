@@ -1,17 +1,19 @@
-import React from "react";
+import React, { useState } from "react";
 import ReactDOM from "react-dom/client";
-import { UserManager } from "oidc-client-ts";
 import "./i18n";
 import "./styles/chat.css";
 import { type TokenProvider } from "./services/api.client";
 import { ChatApp } from "./ChatApp";
+import {
+  KeycloakAuthScreen,
+  type AuthTokens,
+} from "./components/KeycloakAuthScreen";
 
 export interface MountChatOptions {
   apiUrl?: string;
   getAccessToken: TokenProvider;
 }
 
-// 1. Метод для встраивания чата в другое приложение
 export function mountChat(container: HTMLElement, options: MountChatOptions) {
   const root = ReactDOM.createRoot(container);
   root.render(
@@ -26,42 +28,90 @@ export function mountChat(container: HTMLElement, options: MountChatOptions) {
   return () => root.unmount();
 }
 
-// Делаем метод доступным глобально для внешнего приложения
 (window as any).EnterpriseChat = { mount: mountChat };
 
-// 2. Автозапуск в самостоятельном режиме (через Keycloak), если на странице есть #root
-const standaloneContainer = document.getElementById("chat-standalone-root");
-if (standaloneContainer) {
-  const userManager = new UserManager({
-    authority: `${window.location.origin}/auth/realms/chat`,
-    client_id: "chat-web-client",
-    redirect_uri: window.location.origin,
-    response_type: "code",
-    scope: "openid profile email",
-  });
+const ACCESS_KEY =
+  import.meta.env.VITE_ACCESS_TOKEN_KEY || "chat_kc_access_token";
+const REFRESH_KEY =
+  import.meta.env.VITE_REFRESH_TOKEN_KEY || "chat_kc_refresh_token";
 
-  const getKeycloakToken: TokenProvider = async () => {
-    // Обработка редиректа после логина в Keycloak
-    if (window.location.search.includes("code=")) {
-      const user = await userManager.signinRedirectCallback();
-      window.history.replaceState({}, document.title, window.location.pathname);
-      return user.access_token;
-    }
+function isTokenExpired(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    return payload.exp * 1000 < Date.now() + 15_000;
+  } catch {
+    return true;
+  }
+}
 
-    let user = await userManager.getUser();
-    if (!user || user.expired) {
-      try {
-        user = await userManager.signinSilent();
-      } catch {
-        await userManager.signinRedirect();
-        return null;
-      }
+const StandaloneCustomAuthRoot: React.FC = () => {
+  const [accessToken, setAccessToken] = useState<string | null>(() =>
+    localStorage.getItem(ACCESS_KEY),
+  );
+
+  const handleAuthSuccess = (tokens: AuthTokens) => {
+    localStorage.setItem(ACCESS_KEY, tokens.accessToken);
+    if (tokens.refreshToken) {
+      localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
     }
-    return user?.access_token || null;
+    setAccessToken(tokens.accessToken);
   };
 
-  mountChat(standaloneContainer, {
-    apiUrl: "", // В проде запросы идут через Nginx на тот же домен (/api, /socket.io)
-    getAccessToken: getKeycloakToken,
-  });
+  const handleLogout = () => {
+    localStorage.removeItem(ACCESS_KEY);
+    localStorage.removeItem(REFRESH_KEY);
+    setAccessToken(null);
+  };
+
+  if (!accessToken) {
+    return <KeycloakAuthScreen apiUrl="" onSuccess={handleAuthSuccess} />;
+  }
+
+  const getAccessToken: TokenProvider = async () => {
+    const current = localStorage.getItem(ACCESS_KEY);
+    if (current && !isTokenExpired(current)) {
+      return current;
+    }
+
+    const refreshToken = localStorage.getItem(REFRESH_KEY);
+    if (!refreshToken) {
+      handleLogout();
+      return null;
+    }
+
+    const res = await fetch("/api/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    });
+
+    if (!res.ok) {
+      handleLogout();
+      return null;
+    }
+
+    const data = await res.json();
+    localStorage.setItem(ACCESS_KEY, data.accessToken);
+    if (data.refreshToken) {
+      localStorage.setItem(REFRESH_KEY, data.refreshToken);
+    }
+    return data.accessToken;
+  };
+
+  return (
+    <ChatApp
+      apiUrl=""
+      getAccessToken={getAccessToken}
+      onLogout={handleLogout}
+    />
+  );
+};
+
+const standaloneContainer = document.getElementById("chat-standalone-root");
+if (standaloneContainer) {
+  ReactDOM.createRoot(standaloneContainer).render(
+    <React.StrictMode>
+      <StandaloneCustomAuthRoot />
+    </React.StrictMode>,
+  );
 }

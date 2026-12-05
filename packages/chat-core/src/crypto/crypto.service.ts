@@ -180,36 +180,6 @@ export class ChatCryptoService {
       ["encrypt", "decrypt"],
     );
   }
-  // async derivePrivateChatKey(
-  //   myPrivateJwk: JsonWebKey,
-  //   peerPublicKeyJson: string,
-  // ): Promise<CryptoKey> {
-  //   const peerPublic: PublicKeyBundle = JSON.parse(peerPublicKeyJson);
-
-  //   const privKey = await crypto.subtle.importKey(
-  //     "jwk",
-  //     myPrivateJwk,
-  //     { name: "ECDH", namedCurve: "P-256" },
-  //     false,
-  //     ["deriveKey"],
-  //   );
-
-  //   const pubKey = await crypto.subtle.importKey(
-  //     "jwk",
-  //     peerPublic.ecdhPublicJwk,
-  //     { name: "ECDH", namedCurve: "P-256" },
-  //     false,
-  //     [],
-  //   );
-
-  //   return crypto.subtle.deriveKey(
-  //     { name: "ECDH", public: pubKey },
-  //     privKey,
-  //     { name: "AES-GCM", length: 256 },
-  //     false,
-  //     ["encrypt", "decrypt"],
-  //   );
-  // }
 
   // ------------------------------------------------------------------
   // 3. ГРУППОВЫЕ ЧАТЫ (ГЕНЕРАЦИЯ И ОБМЕН КЛЮЧАМИ ГРУППЫ)
@@ -284,33 +254,6 @@ export class ChatCryptoService {
     );
   }
 
-  // async decryptGroupKey(
-  //   encryptedGroupKeyBase64: string,
-  //   myRsaPrivateJwk: JsonWebKey,
-  // ): Promise<CryptoKey> {
-  //   const rsaPrivKey = await crypto.subtle.importKey(
-  //     "jwk",
-  //     myRsaPrivateJwk,
-  //     { name: "RSA-OAEP", hash: "SHA-256" },
-  //     false,
-  //     ["decrypt"],
-  //   );
-
-  //   const rawGroupKey = await crypto.subtle.decrypt(
-  //     { name: "RSA-OAEP" },
-  //     rsaPrivKey,
-  //     base64ToBuf(encryptedGroupKeyBase64),
-  //   );
-
-  //   return crypto.subtle.importKey(
-  //     "raw",
-  //     rawGroupKey,
-  //     { name: "AES-GCM" },
-  //     true,
-  //     ["encrypt", "decrypt"],
-  //   );
-  // }
-
   // ------------------------------------------------------------------
   // 4. ШИФРОВАНИЕ И РАСШИФРОВКА СООБЩЕНИЙ
   // ------------------------------------------------------------------
@@ -352,18 +295,22 @@ export class ChatCryptoService {
   // 5. ШИФРОВАНИЕ ФАЙЛОВ И СКРИНШОТОВ ПЕРЕД ОТПРАВКОЙ В S3
   // ------------------------------------------------------------------
 
-  async encryptFile(fileBlob: Blob): Promise<{
+  async encryptFile(fileInput: Blob | ArrayBuffer): Promise<{
     encryptedBlob: Blob;
     fileKeyBase64: string;
     fileIvBase64: string;
   }> {
+    const arrayBuffer =
+      fileInput instanceof ArrayBuffer
+        ? fileInput
+        : await fileInput.arrayBuffer();
+
     const fileKey = await crypto.subtle.generateKey(
       { name: "AES-GCM", length: 256 },
       true,
       ["encrypt", "decrypt"],
     );
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const arrayBuffer = await fileBlob.arrayBuffer();
 
     const encryptedBuffer = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv },

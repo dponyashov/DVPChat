@@ -1,0 +1,27 @@
+export const ChatTheme = {
+  colors: {
+    primary: "#2563eb",
+    primaryLight: "#e0e7ff",
+    primaryText: "#1e40af",
+    background: "#ffffff",
+    surface: "#f9fafb",
+    surfaceMuted: "#f3f4f6",
+    border: "#e5e7eb",
+    borderInput: "#d1d5db",
+    textMain: "#111827",
+    textSecondary: "#6b7280",
+    textInverse: "#ffffff",
+    textInverseMuted: "#dbeafe",
+    statusRead: "#bfdbfe",
+    online: "#10b981",
+    e2e: "#059669",
+    dangerBg: "#fee2e2",
+  },
+  spacing: {
+    xs: 4,
+    sm: 8,
+    md: 12,
+    lg: 16,
+    xl: 24,
+  },
+};
