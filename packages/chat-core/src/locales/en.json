@@ -52,6 +52,8 @@
   "settings": {
     "title": "Profile Settings",
     "displayName": "Display name",
+    "avatar": "Profile avatar",
+    "changeAvatar": "Upload photo",
     "language": "Interface language",
     "languages": {
       "ru": "Русский",

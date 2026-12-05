@@ -335,6 +335,60 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     setActiveChatKey(null);
   };
 
+  const updateProfile = async (data: {
+    displayName?: string;
+    language?: string;
+  }) => {
+    if (data.language) {
+      await i18n.changeLanguage(data.language);
+    }
+    const updated = await apiClient.request<UserProfile>(
+      "/api/users/me/settings",
+      {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      },
+    );
+    setProfile(updated);
+
+    // Обновляем отображаемое имя в уже загруженном списке чатов
+    if (data.displayName) {
+      setChats((prev) =>
+        prev.map((chat) => ({
+          ...chat,
+          members: chat.members.map((m) =>
+            m.userId === updated.id
+              ? { ...m, user: { ...m.user, displayName: updated.displayName } }
+              : m,
+          ),
+        })),
+      );
+    }
+  };
+
+  const uploadAvatar = async (file: File) => {
+    const objectKey = await apiClient.uploadAvatar(file);
+    const updated = await apiClient.request<UserProfile>(
+      "/api/users/me/settings",
+      {
+        method: "PATCH",
+        body: JSON.stringify({ avatarUrl: objectKey }),
+      },
+    );
+    setProfile(updated);
+  };
+
+  const uploadGroupAvatar = async (chatId: string, file: File) => {
+    const objectKey = await apiClient.uploadAvatar(file);
+    await apiClient.request(`/api/chats/${chatId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ avatarUrl: objectKey }),
+    });
+    setChats((prev) =>
+      prev.map((c) => (c.id === chatId ? { ...c, avatarUrl: objectKey } : c)),
+    );
+  };
+
   return {
     profile,
     unlockedKeys,
@@ -357,5 +411,8 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     changeMemberRole,
     removeGroupMember,
     lockChat,
+    updateProfile,
+    uploadAvatar,
+    uploadGroupAvatar,
   };
 }

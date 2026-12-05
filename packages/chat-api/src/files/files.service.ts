@@ -79,11 +79,11 @@ export class FilesService {
   }
 
   async createDownloadUrl(objectKey: string) {
-    // Защита от path traversal
     if (
       !objectKey ||
       objectKey.includes('..') ||
-      !objectKey.startsWith('attachments/')
+      (!objectKey.startsWith('attachments/') &&
+        !objectKey.startsWith('avatars/'))
     ) {
       throw new BadRequestException('Invalid object key');
     }
@@ -97,9 +97,29 @@ export class FilesService {
       expiresIn: this.expiresIn,
     });
 
-    return {
-      downloadUrl,
+    return { downloadUrl, expiresIn: this.expiresIn };
+  }
+
+  // Создание ссылки для загрузки аватара профиля
+  async createAvatarUploadUrl(userId: string, dto: RequestUploadUrlDto) {
+    if (!dto.contentType.startsWith('image/')) {
+      throw new BadRequestException('Avatar must be an image');
+    }
+    if (dto.sizeBytes > 5 * 1024 * 1024) {
+      throw new BadRequestException('Avatar size must not exceed 5 MB');
+    }
+
+    const objectKey = `avatars/${userId}/${randomUUID()}`;
+    const command = new PutObjectCommand({
+      Bucket: this.bucket,
+      Key: objectKey,
+      ContentType: dto.contentType,
+    });
+
+    const uploadUrl = await getSignedUrl(this.s3PublicClient, command, {
       expiresIn: this.expiresIn,
-    };
+    });
+
+    return { uploadUrl, objectKey, expiresIn: this.expiresIn };
   }
 }

@@ -31,20 +31,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   if (isReadOnly) {
     return (
-      <div
-        style={{
-          padding: "12px",
-          textAlign: "center",
-          color: "#888",
-          background: "#f5f5f5",
-        }}
-      >
-        {t("chats.readOnlyNotice")}
-      </div>
+      <div className="ec-readonly-banner">{t("chats.readOnlyNotice")}</div>
     );
   }
 
-  // Обработка выбора файла с диска или вставки скриншота
   const handleFileSelect = (file: File) => {
     setAttachedFile(file);
     if (file.type.startsWith("image/")) {
@@ -54,7 +44,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     }
   };
 
-  // Перехват скриншотов из буфера обмена (Ctrl+V)
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -94,7 +83,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     try {
       let attachmentMeta = null;
 
-      // 1. Если есть файл или скриншот — шифруем и загружаем в S3
       if (attachedFile) {
         const { encryptedBlob, fileKeyBase64, fileIvBase64 } =
           await cryptoService.encryptFile(attachedFile);
@@ -111,7 +99,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         };
       }
 
-      // 2. Формируем единый JSON-пакет сообщения и шифруем его ключом чата
       const messagePayload = JSON.stringify({
         text: text.trim(),
         attachment: attachmentMeta,
@@ -134,57 +121,34 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   };
 
   return (
-    <div
-      style={{
-        borderTop: "1px solid #e5e7eb",
-        padding: "12px",
-        background: "#fff",
-      }}
-    >
-      {/* Предпросмотр прикрепленного файла или скриншота */}
+    <div className="ec-input-area">
       {attachedFile && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-            marginBottom: "8px",
-            padding: "8px",
-            background: "#f3f4f6",
-            borderRadius: "8px",
-          }}
-        >
+        <div className="ec-attachment-preview">
           {previewUrl && (
             <img
               src={previewUrl}
               alt="preview"
-              style={{
-                width: 48,
-                height: 48,
-                objectFit: "cover",
-                borderRadius: 4,
-              }}
+              className="ec-attachment-thumb"
             />
           )}
-          <span style={{ fontSize: "13px", flex: 1 }}>{attachedFile.name}</span>
+          <span className="ec-truncate" style={{ flex: 1, fontSize: 13 }}>
+            {attachedFile.name}
+          </span>
           <button
             type="button"
             onClick={clearAttachment}
-            style={{ border: "none", background: "none", cursor: "pointer" }}
+            className="ec-btn-icon"
           >
             <X size={16} />
           </button>
         </div>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        style={{ display: "flex", gap: "8px", alignItems: "center" }}
-      >
+      <form onSubmit={handleSubmit} className="ec-row">
         <input
           type="file"
           ref={fileInputRef}
-          style={{ display: "none" }}
+          hidden
           onChange={(e) =>
             e.target.files?.[0] && handleFileSelect(e.target.files[0])
           }
@@ -195,13 +159,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           title={t("files.attachFile")}
           onClick={() => fileInputRef.current?.click()}
           disabled={isSending}
-          style={{
-            padding: "8px",
-            cursor: "pointer",
-            background: "none",
-            border: "1px solid #ddd",
-            borderRadius: "8px",
-          }}
+          className="ec-btn-icon"
         >
           <Paperclip size={18} />
         </button>
@@ -224,30 +182,13 @@ export const MessageInput: React.FC<MessageInputProps> = ({
               handleSubmit();
             }
           }}
-          style={{
-            flex: 1,
-            padding: "10px",
-            borderRadius: "8px",
-            border: "1px solid #ddd",
-            resize: "none",
-            fontFamily: "inherit",
-          }}
+          className="ec-textarea"
         />
 
         <button
           type="submit"
           disabled={isSending || (!text.trim() && !attachedFile)}
-          style={{
-            padding: "10px 16px",
-            background: "#2563eb",
-            color: "#fff",
-            border: "none",
-            borderRadius: "8px",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-          }}
+          className="ec-btn-primary"
         >
           <Send size={16} />
           <span>{t("chats.send")}</span>

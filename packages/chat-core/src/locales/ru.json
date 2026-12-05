@@ -52,6 +52,8 @@
   "settings": {
     "title": "Настройки профиля",
     "displayName": "Отображаемое имя",
+    "avatar": "Аватар профиля",
+    "changeAvatar": "Загрузить фото",
     "language": "Язык интерфейса",
     "languages": {
       "ru": "Русский",

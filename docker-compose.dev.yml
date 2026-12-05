@@ -1,6 +1,7 @@
 services:
   nginx:
     image: nginx:alpine
+    container_name: nginx
     restart: unless-stopped
     ports:
       - "80:80"
@@ -15,6 +16,7 @@ services:
       - chat-network
 
   chat-api:
+    container_name: chat-api
     build:
       context: ./packages/chat-api
       dockerfile: Dockerfile
@@ -38,6 +40,7 @@ services:
       - chat-network
 
   postgres:
+    container_name: chat-db
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -56,6 +59,7 @@ services:
       - chat-network
 
   redis:
+    container_name: chat-redis
     image: redis:7-alpine
     restart: unless-stopped
     command: redis-server --requirepass ${REDIS_PASSWORD}
@@ -70,6 +74,7 @@ services:
       - chat-network
 
   minio:
+    container_name: chat-s3
     image: chrislusf/seaweedfs:latest
     restart: unless-stopped
     entrypoint:
@@ -88,6 +93,7 @@ services:
       - chat-network
 
   keycloak:
+    container_name: chat-keycloak
     image: quay.io/keycloak/keycloak:24.0
     restart: unless-stopped
     command: start-dev

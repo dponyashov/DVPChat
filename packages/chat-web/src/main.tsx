@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { UserManager } from "oidc-client-ts";
 import "./i18n";
+import "./styles/chat.css";
 import { type TokenProvider } from "./services/api.client";
 import { ChatApp } from "./ChatApp";
 

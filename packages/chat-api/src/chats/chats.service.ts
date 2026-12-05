@@ -255,4 +255,29 @@ export class ChatsService {
     }
     return membership;
   }
+
+  // метод обновления группы (название / аватар)
+  async updateGroupSettings(
+    chatId: string,
+    actorId: string,
+    data: { title?: string; avatarUrl?: string },
+  ) {
+    const actor = await this.assertMembership(chatId, actorId);
+    if (actor.chat.type !== ChatType.GROUP) {
+      throw new BadRequestException('Only group chats can be updated');
+    }
+    if (actor.role !== MemberRole.OWNER && actor.role !== MemberRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only OWNER or ADMIN can update group settings',
+      );
+    }
+
+    return this.prisma.chat.update({
+      where: { id: chatId },
+      data: {
+        ...(data.title !== undefined && { title: data.title }),
+        ...(data.avatarUrl !== undefined && { avatarUrl: data.avatarUrl }),
+      },
+    });
+  }
 }

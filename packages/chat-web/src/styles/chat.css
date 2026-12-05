@@ -1,0 +1,508 @@
+/* Базовый контейнер (изолирован от стилей родительского ERP-приложения) */
+.ec-app {
+  display: flex;
+  height: 100%;
+  min-height: 550px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  background: #ffffff;
+  color: #111827;
+  box-sizing: border-box;
+}
+
+.ec-app *,
+.ec-app *::before,
+.ec-app *::after {
+  box-sizing: border-box;
+}
+
+.ec-loading {
+  padding: 24px;
+  font-family: system-ui, sans-serif;
+  color: #4b5563;
+}
+
+/* Экран PIN-кода */
+.ec-pin-box {
+  max-width: 400px;
+  margin: 60px auto;
+  padding: 24px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #ffffff;
+  font-family: system-ui, sans-serif;
+}
+
+.ec-pin-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ec-pin-title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.ec-pin-desc {
+  color: #4b5563;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+
+.ec-pin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ec-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+.ec-input-sm {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #93c5fd;
+  font-size: 13px;
+}
+
+.ec-error-text {
+  color: #dc2626;
+  font-size: 13px;
+}
+
+.ec-success-text {
+  color: #059669;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+/* Кнопки */
+.ec-btn-primary {
+  padding: 10px 14px;
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ec-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ec-btn-secondary {
+  padding: 6px 10px;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.ec-btn-icon {
+  padding: 6px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #374151;
+}
+
+.ec-btn-icon:hover {
+  background: #e5e7eb;
+}
+
+.ec-btn-icon-danger {
+  color: #dc2626;
+}
+
+.ec-btn-danger-full {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #fee2e2;
+  color: #dc2626;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  width: 100%;
+}
+
+/* Сайдбар и список чатов */
+.ec-sidebar {
+  width: 280px;
+  border-right: 1px solid #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  background: #f9fafb;
+  flex-shrink: 0;
+}
+
+.ec-sidebar-header {
+  padding: 14px;
+  border-bottom: 1px solid #e5e7eb;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ec-sidebar-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.ec-settings-panel {
+  padding: 12px;
+  background: #eff6ff;
+  border-bottom: 1px solid #bfdbfe;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ec-label-sm {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.ec-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ec-chat-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.ec-empty-hint {
+  padding: 20px;
+  text-align: center;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.ec-chat-item {
+  padding: 10px 14px;
+  cursor: pointer;
+  border-bottom: 1px solid #f3f4f6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ec-chat-item:hover {
+  background: #f3f4f6;
+}
+
+.ec-chat-item.active {
+  background: #e0e7ff;
+  font-weight: 600;
+}
+
+.ec-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Аватар */
+.ec-avatar-img {
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.ec-avatar-fallback {
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #1e40af;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* Область активного диалога */
+.ec-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  min-width: 0;
+}
+
+.ec-chat-header {
+  padding: 10px 16px;
+  border-bottom: 1px solid #e5e7eb;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ec-role-badge {
+  font-size: 12px;
+  padding: 2px 6px;
+  background: #f3f4f6;
+  border-radius: 4px;
+  color: #4b5563;
+}
+
+.ec-typing {
+  font-size: 12px;
+  color: #2563eb;
+}
+
+.ec-e2e-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #059669;
+}
+
+.ec-members-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: #f3f4f6;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.ec-empty-chat {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9ca3af;
+}
+
+/* Лента сообщений и пузыри */
+.ec-messages-area {
+  flex: 1;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.ec-msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ec-msg-row.own {
+  flex-direction: row-reverse;
+}
+
+.ec-msg-col {
+  display: flex;
+  flex-direction: column;
+  max-width: 70%;
+}
+
+.ec-msg-row.own .ec-msg-col {
+  align-items: flex-end;
+}
+
+.ec-msg-sender {
+  font-size: 12px;
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+
+.ec-msg-bubble {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.ec-msg-row.own .ec-msg-bubble {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.ec-msg-image {
+  max-width: 100%;
+  max-height: 280px;
+  border-radius: 8px;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.ec-msg-file-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.06);
+  color: inherit;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+.ec-msg-row.own .ec-msg-file-btn {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.ec-msg-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ec-msg-time {
+  font-size: 10px;
+  opacity: 0.7;
+  text-align: right;
+  margin-top: 4px;
+}
+
+/* Поле ввода */
+.ec-input-area {
+  border-top: 1px solid #e5e7eb;
+  padding: 12px;
+  background: #ffffff;
+}
+
+.ec-readonly-banner {
+  padding: 12px;
+  text-align: center;
+  color: #6b7280;
+  background: #f5f5f5;
+  font-size: 13px;
+}
+
+.ec-attachment-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 8px;
+  background: #f3f4f6;
+  border-radius: 8px;
+}
+
+.ec-attachment-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.ec-textarea {
+  flex: 1;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  resize: none;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+/* Модальные окна */
+.ec-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+}
+
+.ec-modal {
+  background: #ffffff;
+  padding: 20px;
+  border-radius: 12px;
+  width: 420px;
+  max-width: 92vw;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ec-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ec-modal-list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #f3f4f6;
+  border-radius: 6px;
+}
+
+.ec-modal-row {
+  padding: 8px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #f3f4f6;
+  gap: 8px;
+}
+
+.ec-modal-row.selectable {
+  cursor: pointer;
+}
+
+.ec-modal-row.selected {
+  background: #dbeafe;
+}
+
+.ec-avatar-cam-wrap {
+  position: relative;
+}
+
+.ec-avatar-cam-btn {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}

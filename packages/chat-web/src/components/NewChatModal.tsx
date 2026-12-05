@@ -1,14 +1,19 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { SearchUserResult } from "../types/chat.types";
+import { X } from "lucide-react";
+import { type SearchUserResult } from "../types/chat.types";
+import { ChatApiClient } from "../services/api.client";
+import { UserAvatar } from "./UserAvatar";
 
 interface NewChatModalProps {
+  apiClient: ChatApiClient;
   onClose: () => void;
   onSearch: (query: string) => Promise<SearchUserResult[]>;
   onCreate: (users: SearchUserResult[], groupTitle: string) => Promise<void>;
 }
 
 export const NewChatModal: React.FC<NewChatModalProps> = ({
+  apiClient,
   onClose,
   onSearch,
   onCreate,
@@ -30,55 +35,34 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   };
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.4)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 50,
-      }}
-    >
-      <div
-        style={{
-          background: "#fff",
-          padding: 20,
-          borderRadius: 12,
-          width: 380,
-        }}
-      >
-        <h3 style={{ marginTop: 0 }}>
-          {t("chats.newPrivate")} / {t("chats.newGroup")}
-        </h3>
+    <div className="ec-modal-overlay">
+      <div className="ec-modal">
+        <div className="ec-modal-header">
+          <strong>
+            {t("chats.newPrivate")} / {t("chats.newGroup")}
+          </strong>
+          <button type="button" onClick={onClose} className="ec-btn-icon">
+            <X size={18} />
+          </button>
+        </div>
+
         <input
           type="text"
           placeholder={t("chats.groupTitlePlaceholder")}
           value={groupTitle}
           onChange={(e) => setGroupTitle(e.target.value)}
-          style={{
-            width: "100%",
-            padding: 8,
-            marginBottom: 10,
-            borderRadius: 6,
-            border: "1px solid #ddd",
-          }}
+          className="ec-input"
         />
+
         <input
           type="text"
           placeholder={t("common.search")}
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
-          style={{
-            width: "100%",
-            padding: 8,
-            marginBottom: 10,
-            borderRadius: 6,
-            border: "1px solid #ddd",
-          }}
+          className="ec-input"
         />
-        <div style={{ maxHeight: 150, overflowY: "auto", marginBottom: 12 }}>
+
+        <div className="ec-modal-list">
           {results.map((u) => {
             const isSelected = selected.some((s) => s.id === u.id);
             return (
@@ -91,31 +75,31 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                       : [...prev, u],
                   )
                 }
-                style={{
-                  padding: 8,
-                  cursor: "pointer",
-                  background: isSelected ? "#dbeafe" : "transparent",
-                  borderRadius: 6,
-                }}
+                className={`ec-modal-row selectable ${isSelected ? "selected" : ""}`}
               >
-                {u.displayName}
+                <div className="ec-row">
+                  <UserAvatar
+                    displayName={u.displayName}
+                    avatarUrl={u.avatarUrl}
+                    apiClient={apiClient}
+                    size={28}
+                  />
+                  <span>{u.displayName}</span>
+                </div>
               </div>
             );
           })}
         </div>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button onClick={onClose}>{t("common.cancel")}</button>
+
+        <div className="ec-row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" onClick={onClose} className="ec-btn-secondary">
+            {t("common.cancel")}
+          </button>
           <button
+            type="button"
             onClick={handleCreate}
             disabled={selected.length === 0}
-            style={{
-              background: "#2563eb",
-              color: "#fff",
-              border: "none",
-              padding: "8px 14px",
-              borderRadius: 6,
-              cursor: "pointer",
-            }}
+            className="ec-btn-primary"
           >
             {t("chats.send")}
           </button>

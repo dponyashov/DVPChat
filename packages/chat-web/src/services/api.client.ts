@@ -58,4 +58,29 @@ export class ChatApiClient {
 
     return objectKey;
   }
+
+  async uploadAvatar(file: File): Promise<string> {
+    const { uploadUrl, objectKey } = await this.request<{
+      uploadUrl: string;
+      objectKey: string;
+    }>("/api/files/avatar-upload-url", {
+      method: "POST",
+      body: JSON.stringify({
+        contentType: file.type,
+        sizeBytes: file.size,
+      }),
+    });
+
+    const uploadRes = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": file.type },
+      body: file,
+    });
+
+    if (!uploadRes.ok) {
+      throw new Error("Failed to upload avatar");
+    }
+
+    return objectKey;
+  }
 }

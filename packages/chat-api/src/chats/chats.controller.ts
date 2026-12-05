@@ -66,6 +66,15 @@ export class ChatsController {
     return this.chatsService.addMember(chatId, user.id, dto);
   }
 
+  @Patch(':chatId')
+  updateGroup(
+    @Param('chatId') chatId: string,
+    @CurrentUser() user: User,
+    @Body() body: { title?: string; avatarUrl?: string },
+  ) {
+    return this.chatsService.updateGroupSettings(chatId, user.id, body);
+  }
+
   @Patch(':chatId/members/:targetUserId/role')
   updateRole(
     @Param('chatId') chatId: string,
