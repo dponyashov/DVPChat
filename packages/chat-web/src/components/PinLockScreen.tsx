@@ -4,7 +4,7 @@ import { Lock } from "lucide-react";
 
 interface PinLockScreenProps {
   isFirstSetup: boolean;
-  onSubmitPin: (pin: string) => Promise<string | null>;
+  onSubmitPin: (pin?: string) => Promise<string | null>;
 }
 
 export const PinLockScreen: React.FC<PinLockScreenProps> = ({
@@ -12,6 +12,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
   onSubmitPin,
 }) => {
   const { t } = useTranslation();
+  const [mode, setMode] = useState<"custom" | "auto">("custom");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -20,10 +21,14 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
     e.preventDefault();
     setSubmitting(true);
     setError(null);
-    const errMsg = await onSubmitPin(pin);
+    const errMsg = await onSubmitPin(
+      isFirstSetup && mode === "auto" ? undefined : pin,
+    );
     if (errMsg) setError(errMsg);
     setSubmitting(false);
   };
+
+  const isAutoSetup = isFirstSetup && mode === "auto";
 
   return (
     <div className="ec-pin-box">
@@ -35,27 +40,65 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
             : t("encryption.unlockTitle")}
         </h2>
       </div>
+
       <p className="ec-pin-desc">
         {isFirstSetup
           ? t("encryption.setupDescription")
           : t("encryption.unlockDescription")}
       </p>
+
       <form onSubmit={handleSubmit} className="ec-pin-form">
-        <input
-          type="password"
-          value={pin}
-          disabled={submitting}
-          onChange={(e) => setPin(e.target.value)}
-          placeholder={t("encryption.pinPlaceholder")}
-          className="ec-input"
-        />
+        {isFirstSetup && (
+          <div className="ec-pin-form">
+            <label
+              className="ec-row"
+              style={{ cursor: "pointer", fontSize: 13 }}
+            >
+              <input
+                type="radio"
+                name="pinMode"
+                checked={mode === "custom"}
+                onChange={() => setMode("custom")}
+              />
+              <span>{t("encryption.setupModeCustom")}</span>
+            </label>
+
+            <label
+              className="ec-row"
+              style={{ cursor: "pointer", fontSize: 13 }}
+            >
+              <input
+                type="radio"
+                name="pinMode"
+                checked={mode === "auto"}
+                onChange={() => setMode("auto")}
+              />
+              <span>{t("encryption.setupModeAuto")}</span>
+            </label>
+          </div>
+        )}
+
+        {!isAutoSetup && (
+          <input
+            type="password"
+            value={pin}
+            disabled={submitting}
+            onChange={(e) => setPin(e.target.value)}
+            placeholder={t("encryption.pinPlaceholder")}
+            className="ec-input"
+          />
+        )}
+
         {error && <span className="ec-error-text">{error}</span>}
+
         <button
           type="submit"
-          disabled={submitting || pin.length < 4}
+          disabled={submitting || (!isAutoSetup && pin.length < 4)}
           className="ec-btn-primary"
         >
-          {t("encryption.confirmPin")}
+          {isAutoSetup
+            ? t("encryption.autoSetupButton")
+            : t("encryption.confirmPin")}
         </button>
       </form>
     </div>

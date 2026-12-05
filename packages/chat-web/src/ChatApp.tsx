@@ -20,14 +20,19 @@ export const ChatApp: React.FC<ChatAppProps> = ({ apiUrl, getAccessToken }) => {
   const engine = useChatEngine(apiUrl, getAccessToken);
   const [showNewChat, setShowNewChat] = useState(false);
   const [showGroupSettings, setShowGroupSettings] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
 
+  // Прокручиваем только внутренний контейнер сообщений вниз при появлении новых сообщений
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [engine.messages]);
 
-  if (engine.loading)
+  if (engine.loading) {
     return <div className="ec-loading">{t("common.loading")}</div>;
+  }
 
   if (!engine.unlockedKeys && engine.profile) {
     return (
@@ -42,6 +47,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({ apiUrl, getAccessToken }) => {
 
   const { activeChat, activeChatKey, profile } = engine;
   const myMembership = activeChat?.members.find((m) => m.userId === profile.id);
+  const peerId =
+    activeChat?.type === "PRIVATE"
+      ? activeChat.members.find((m) => m.userId !== profile.id)?.userId
+      : undefined;
+  const isPeerOnline = peerId ? engine.onlineUserIds.has(peerId) : false;
 
   return (
     <div className="ec-app">
@@ -49,6 +59,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({ apiUrl, getAccessToken }) => {
         profile={profile}
         chats={engine.chats}
         activeChatId={activeChat?.id || null}
+        onlineUserIds={engine.onlineUserIds}
         apiClient={engine.apiClient}
         onSelectChat={engine.setActiveChatId}
         onOpenNewChat={() => setShowNewChat(true)}
@@ -64,22 +75,33 @@ export const ChatApp: React.FC<ChatAppProps> = ({ apiUrl, getAccessToken }) => {
               chat={activeChat}
               currentUserId={profile.id}
               typingUser={engine.typingUser}
+              isPeerOnline={isPeerOnline}
               apiClient={engine.apiClient}
               onOpenGroupSettings={() => setShowGroupSettings(true)}
             />
 
-            <div className="ec-messages-area">
-              {engine.messages.map((msg) => (
-                <MessageBubble
-                  key={msg.id}
-                  message={msg}
-                  isOwn={msg.senderId === profile.id}
-                  chatAesKey={activeChatKey}
-                  cryptoService={engine.cryptoService}
-                  apiClient={engine.apiClient}
-                />
-              ))}
-              <div ref={messagesEndRef} />
+            <div className="ec-messages-area" ref={messagesContainerRef}>
+              {engine.messages.map((msg) => {
+                const msgTime = new Date(msg.createdAt).getTime();
+                const isRead = activeChat.members.some(
+                  (m) =>
+                    m.userId !== profile.id &&
+                    m.lastReadAt &&
+                    new Date(m.lastReadAt).getTime() >= msgTime,
+                );
+
+                return (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    isOwn={msg.senderId === profile.id}
+                    isRead={isRead}
+                    chatAesKey={activeChatKey}
+                    cryptoService={engine.cryptoService}
+                    apiClient={engine.apiClient}
+                  />
+                );
+              })}
             </div>
 
             <MessageInput

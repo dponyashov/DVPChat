@@ -1,8 +1,8 @@
 /* Базовый контейнер (изолирован от стилей родительского ERP-приложения) */
 .ec-app {
   display: flex;
-  height: 100%;
-  min-height: 550px;
+  height: 600px; /* Фиксированная высота для предсказуемого внутреннего скролла */
+  max-height: 85vh;
   border: 1px solid #e5e7eb;
   border-radius: 12px;
   overflow: hidden;
@@ -505,4 +505,39 @@
   justify-content: center;
   cursor: pointer;
   padding: 0;
+}
+.ec-unread-badge {
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.ec-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.ec-online-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 2px solid #ffffff;
+}
+
+.ec-online-text {
+  font-size: 12px;
+  color: #10b981;
 }

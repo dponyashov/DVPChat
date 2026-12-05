@@ -38,6 +38,7 @@ model User {
   publicKey           String?      @db.Text
   encryptedPrivateKey String?      @db.Text // Зашифрован PIN-кодом на клиенте
   keySalt             String?      // Соль для деривации ключа из PIN-кода
+  hasCustomPin        Boolean      @default(true) // true — спрашивать PIN, false — авто-вход
 
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
@@ -67,9 +68,8 @@ model ChatMember {
   chatId            String
   userId            String
   role              MemberRole @default(MEMBER)
-  
-  // Симметричный ключ группы, зашифрованный публичным ключом этого пользователя
-  encryptedGroupKey String?    @db.Text 
+  encryptedGroupKey String?    @db.Text
+  lastReadAt        DateTime   @default(now()) // <-- Время последнего прочтения чата участником
   joinedAt          DateTime   @default(now())
 
   chat              Chat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
@@ -77,6 +77,7 @@ model ChatMember {
 
   @@unique([chatId, userId])
 }
+
 
 model Message {
   id         String   @id @default(uuid())

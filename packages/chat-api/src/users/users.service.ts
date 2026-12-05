@@ -26,12 +26,14 @@ export class UsersService {
         publicKey: dto.publicKey,
         encryptedPrivateKey: dto.encryptedPrivateKey,
         keySalt: dto.keySalt,
+        hasCustomPin: dto.hasCustomPin ?? true,
       },
       select: {
         id: true,
         publicKey: true,
         encryptedPrivateKey: true,
         keySalt: true,
+        hasCustomPin: true,
       },
     });
   }

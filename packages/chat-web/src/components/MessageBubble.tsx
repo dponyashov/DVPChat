@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, FileText } from "lucide-react";
+import { Check, CheckCheck, Clock, Download, FileText } from "lucide-react";
 import { ChatCryptoService } from "@chat/core";
 import { ChatApiClient } from "../services/api.client";
 import { UserAvatar } from "./UserAvatar";
@@ -12,6 +12,7 @@ export interface RawMessage {
   ciphertext: string;
   iv: string;
   createdAt: string;
+  status?: "sending" | "sent";
   sender: { id: string; displayName: string; avatarUrl?: string | null };
 }
 
@@ -30,6 +31,7 @@ interface MessageBubbleProps {
   chatAesKey: CryptoKey;
   cryptoService: ChatCryptoService;
   apiClient: ChatApiClient;
+  isRead?: boolean;
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
@@ -38,6 +40,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   chatAesKey,
   cryptoService,
   apiClient,
+  isRead,
 }) => {
   const { t } = useTranslation();
   const [text, setText] = useState("");
@@ -165,13 +168,39 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               {text && <div className="ec-msg-text">{text}</div>}
             </>
           )}
-
-          <div className="ec-msg-time">
+          <div
+            className="ec-msg-time"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              gap: 4,
+            }}
+          >
+            <span>
+              {new Date(message.createdAt).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+            {isOwn && (
+              <>
+                {message.status === "sending" ? (
+                  <Clock size={12} />
+                ) : isRead ? (
+                  <CheckCheck size={14} color="#93c5fd" />
+                ) : (
+                  <Check size={14} />
+                )}
+              </>
+            )}
+          </div>
+          {/* <div className="ec-msg-time">
             {new Date(message.createdAt).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
             })}
-          </div>
+          </div> */}
         </div>
       </div>
     </div>

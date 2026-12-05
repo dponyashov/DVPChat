@@ -10,6 +10,7 @@ interface ChatSidebarProps {
   profile: UserProfile;
   chats: ChatItem[];
   activeChatId: string | null;
+  onlineUserIds: Set<string>;
   apiClient: ChatApiClient;
   onSelectChat: (chatId: string) => void;
   onOpenNewChat: () => void;
@@ -25,6 +26,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   profile,
   chats,
   activeChatId,
+  onlineUserIds,
   apiClient,
   onSelectChat,
   onOpenNewChat,
@@ -56,14 +58,16 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
           >
             <Settings size={18} />
           </button>
-          <button
-            type="button"
-            onClick={onLockChat}
-            title={t("encryption.lockChat")}
-            className="ec-btn-icon ec-btn-icon-danger"
-          >
-            <Lock size={18} />
-          </button>
+          {profile.hasCustomPin && (
+            <button
+              type="button"
+              onClick={onLockChat}
+              title={t("encryption.lockChat")}
+              className="ec-btn-icon ec-btn-icon-danger"
+            >
+              <Lock size={18} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -80,16 +84,24 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
         {chats.length === 0 ? (
           <div className="ec-empty-hint">{t("chats.noChats")}</div>
         ) : (
-          chats.map((chat) => (
-            <ChatListItem
-              key={chat.id}
-              chat={chat}
-              currentUserId={profile.id}
-              isActive={chat.id === activeChatId}
-              apiClient={apiClient}
-              onSelect={onSelectChat}
-            />
-          ))
+          chats.map((chat) => {
+            const peerId =
+              chat.type === "PRIVATE"
+                ? chat.members.find((m) => m.userId !== profile.id)?.userId
+                : undefined;
+
+            return (
+              <ChatListItem
+                key={chat.id}
+                chat={chat}
+                currentUserId={profile.id}
+                isActive={chat.id === activeChatId}
+                isOnline={peerId ? onlineUserIds.has(peerId) : false}
+                apiClient={apiClient}
+                onSelect={onSelectChat}
+              />
+            );
+          })
         )}
       </div>
     </div>

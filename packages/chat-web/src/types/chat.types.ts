@@ -1,17 +1,20 @@
 export interface UserProfile {
   id: string;
+  oauthSub: string;
   displayName: string;
   avatarUrl: string | null;
   language: string;
   publicKey: string | null;
   encryptedPrivateKey: string | null;
   keySalt: string | null;
+  hasCustomPin: boolean;
 }
 
 export interface ChatMemberInfo {
   userId: string;
   role: "OWNER" | "ADMIN" | "MEMBER" | "READONLY";
   encryptedGroupKey: string | null;
+  lastReadAt?: string;
   user: {
     id: string;
     displayName: string;
@@ -25,6 +28,7 @@ export interface ChatItem {
   type: "PRIVATE" | "GROUP";
   title: string | null;
   avatarUrl?: string | null;
+  unreadCount?: number;
   members: ChatMemberInfo[];
 }
 

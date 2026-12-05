@@ -9,6 +9,7 @@ interface ChatHeaderProps {
   chat: ChatItem;
   currentUserId: string;
   typingUser: string | null;
+  isPeerOnline?: boolean;
   apiClient: ChatApiClient;
   onOpenGroupSettings: () => void;
 }
@@ -17,6 +18,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   chat,
   currentUserId,
   typingUser,
+  isPeerOnline,
   apiClient,
   onOpenGroupSettings,
 }) => {
@@ -33,12 +35,18 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   return (
     <div className="ec-chat-header">
       <div className="ec-row">
-        <UserAvatar
-          displayName={title}
-          avatarUrl={avatarUrl}
-          apiClient={apiClient}
-          size={36}
-        />
+        <div className="ec-avatar-wrap">
+          <UserAvatar
+            displayName={title}
+            avatarUrl={avatarUrl}
+            apiClient={apiClient}
+            size={36}
+          />
+          {chat.type === "PRIVATE" && isPeerOnline && (
+            <span className="ec-online-dot" />
+          )}
+        </div>
+
         <div>
           <div className="ec-row">
             <strong>{title}</strong>
@@ -48,10 +56,16 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
               </span>
             )}
           </div>
-          {typingUser && (
+
+          {typingUser ? (
             <div className="ec-typing">
               {typingUser} {t("common.typing")}
             </div>
+          ) : (
+            chat.type === "PRIVATE" &&
+            isPeerOnline && (
+              <div className="ec-online-text">{t("common.online")}</div>
+            )
           )}
         </div>
       </div>

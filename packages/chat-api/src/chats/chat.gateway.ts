@@ -17,8 +17,9 @@ import { PrismaService } from '../prisma/prisma.service';
 
 interface SendMessagePayload {
   chatId: string;
-  ciphertext: string; // Зашифрованный текст или JSON с данными файла
-  iv: string; // Вектор инициализации AES-GCM
+  ciphertext: string;
+  iv: string;
+  clientMessageId?: string;
 }
 
 @WebSocketGateway({
@@ -72,6 +73,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (connections === 1) {
         this.server.emit('user:status', { userId: user.id, status: 'online' });
       }
+      // Отправляем только что подключившемуся клиенту список всех, кто сейчас в сети
+      client.emit('users:online_list', Array.from(this.onlineUsers.keys()));
     } catch {
       client.disconnect();
     }
@@ -137,7 +140,26 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         where: { id: payload.chatId },
         data: { updatedAt: new Date() },
       }),
+      // Отправитель автоматически прочитал свои сообщения до текущего момента
+      this.prisma.chatMember.update({
+        where: { chatId_userId: { chatId: payload.chatId, userId: user.id } },
+        data: { lastReadAt: new Date() },
+      }),
     ]);
+
+    // Рассылаем сообщение вместе с clientMessageId для склейки оптимистичного UI
+    this.server.to(`chat:${payload.chatId}`).emit('message:new', {
+      ...message,
+      clientMessageId: payload.clientMessageId,
+    });
+
+    // Сбрасываем индикатор "печатает..." у всех в комнате
+    client.to(`chat:${payload.chatId}`).emit('chat:typing', {
+      chatId: payload.chatId,
+      userId: user.id,
+      displayName: user.displayName,
+      isTyping: false,
+    });
 
     // Рассылаем сообщение всем участникам комнаты чата
     this.server.to(`chat:${payload.chatId}`).emit('message:new', message);
@@ -177,5 +199,28 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (membership) {
       await client.join(`chat:${data.chatId}`);
     }
+  }
+
+  @UseGuards(WsAuthGuard)
+  @SubscribeMessage('chat:read')
+  async handleMarkAsRead(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { chatId: string },
+  ) {
+    const user: User = client.data.user;
+    if (!data.chatId) return;
+
+    const readAt = new Date();
+    await this.prisma.chatMember.updateMany({
+      where: { chatId: data.chatId, userId: user.id },
+      data: { lastReadAt: readAt },
+    });
+
+    // Уведомляем остальных участников чата, что пользователь прочитал сообщения до readAt
+    client.to(`chat:${data.chatId}`).emit('chat:read_receipt', {
+      chatId: data.chatId,
+      userId: user.id,
+      lastReadAt: readAt.toISOString(),
+    });
   }
 }

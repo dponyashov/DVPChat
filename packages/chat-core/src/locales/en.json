@@ -19,7 +19,10 @@
     "confirmPin": "Confirm",
     "wrongPin": "Invalid PIN code. Please try again.",
     "e2eBadge": "Messages are end-to-end encrypted",
-    "lockChat": "Lock chat"
+    "lockChat": "Lock chat",
+    "setupModeCustom": "Create a custom PIN code (maximum security)",
+    "setupModeAuto": "Do not use a PIN code (auto-unlock on all devices)",
+    "autoSetupButton": "Continue without PIN"
   },
   "chats": {
     "title": "Chats",

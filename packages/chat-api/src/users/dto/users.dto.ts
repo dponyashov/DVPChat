@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsIn,
   IsNotEmpty,
   IsOptional,
@@ -19,6 +20,10 @@ export class SetupKeysDto {
   @IsString()
   @IsNotEmpty()
   keySalt: string;
+
+  @IsOptional()
+  @IsBoolean()
+  hasCustomPin?: boolean;
 }
 
 export class UpdateSettingsDto {

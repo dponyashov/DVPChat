@@ -131,7 +131,7 @@ export class ChatsService {
 
   // 3. Список всех чатов текущего пользователя + последнее сообщение
   async getUserChats(userId: string) {
-    return this.prisma.chat.findMany({
+    const chats = await this.prisma.chat.findMany({
       where: {
         members: { some: { userId } },
       },
@@ -155,6 +155,27 @@ export class ChatsService {
       },
       orderBy: { updatedAt: 'desc' },
     });
+
+    // Считаем количество непрочитанных сообщений для каждого чата
+    return Promise.all(
+      chats.map(async (chat) => {
+        const myMember = chat.members.find((m) => m.userId === userId);
+        const unreadCount = myMember
+          ? await this.prisma.message.count({
+              where: {
+                chatId: chat.id,
+                senderId: { not: userId },
+                createdAt: { gt: myMember.lastReadAt },
+              },
+            })
+          : 0;
+
+        return {
+          ...chat,
+          unreadCount,
+        };
+      }),
+    );
   }
 
   // 4. История сообщений чата (курсорная пагинация)
