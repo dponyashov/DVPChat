@@ -27,13 +27,13 @@ export const ChatApp: React.FC<ChatAppProps> = ({
   const [showGroupSettings, setShowGroupSettings] = useState(false);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
-  // Прокручиваем только внутренний контейнер сообщений вниз при появлении новых сообщений
+  // Прокручиваем в самый низ (для column-reverse низ — это scrollTop = 0) только при смене чата или отправке своего сообщения
   useEffect(() => {
     const el = messagesContainerRef.current;
     if (el) {
-      el.scrollTop = el.scrollHeight;
+      el.scrollTop = 0;
     }
-  }, [engine.messages]);
+  }, [engine.activeChat?.id, engine.messages.length]);
 
   if (engine.loading) {
     return <div className="ec-loading">{t("common.loading")}</div>;
@@ -87,27 +87,35 @@ export const ChatApp: React.FC<ChatAppProps> = ({
             />
 
             <div className="ec-messages-area" ref={messagesContainerRef}>
-              {engine.messages.map((msg) => {
-                const msgTime = new Date(msg.createdAt).getTime();
-                const isRead = activeChat.members.some(
-                  (m) =>
-                    m.userId !== profile.id &&
-                    m.lastReadAt &&
-                    new Date(m.lastReadAt).getTime() >= msgTime,
-                );
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  marginTop: "auto",
+                }}
+              >
+                {engine.messages.map((msg) => {
+                  const msgTime = new Date(msg.createdAt).getTime();
+                  const isRead = activeChat.members.some(
+                    (m) =>
+                      m.userId !== profile.id &&
+                      m.lastReadAt &&
+                      new Date(m.lastReadAt).getTime() >= msgTime,
+                  );
 
-                return (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg}
-                    isOwn={msg.senderId === profile.id}
-                    isRead={isRead}
-                    chatAesKey={activeChatKey}
-                    cryptoService={engine.cryptoService}
-                    apiClient={engine.apiClient}
-                  />
-                );
-              })}
+                  return (
+                    <MessageBubble
+                      key={msg.id}
+                      message={msg}
+                      isOwn={msg.senderId === profile.id}
+                      isRead={isRead}
+                      chatAesKey={activeChatKey}
+                      cryptoService={engine.cryptoService}
+                      apiClient={engine.apiClient}
+                    />
+                  );
+                })}
+              </div>
             </div>
 
             <MessageInput

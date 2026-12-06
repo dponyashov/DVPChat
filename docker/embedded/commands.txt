@@ -1,12 +1,32 @@
+# 1. Сборка бэкенда (NestJS + Prisma Client + миграции)
 docker build -t dvpchat-api:1.0.0 -f packages/chat-api/Dockerfile ./packages/chat-api
+
+# 2. Сборка шлюза (Nginx + встроенный фронтенд и виджет chat-widget.js)
 docker build -t dvpchat-gateway:1.0.0 -f packages/chat-web/Dockerfile .
 
-docker pull postgres:16-alpine
+docker pull postgres:17-alpine
 docker pull redis:7-alpine
 docker pull chrislusf/seaweedfs:latest
 
-docker save   dvpchat-api:1.0.0   dvpchat-gateway:1.0.0   postgres:16-alpine   redis:7-alpine   chrislusf/seaweedfs:latest   | gzip > ./docker/embedded/images/dvpchat-embedded-images.tar.gz
+docker save   dvpchat-api:1.0.0   dvpchat-gateway:1.0.0   postgres:17-alpine   redis:7-alpine   chrislusf/seaweedfs:latest   | gzip > ./docker/embedded/images/dvpchat-embedded-images.tar.gz
+
+
+docker save -o ./docker/embedded/images/chat-api.tar dvpchat-api:1.0.0
+docker save -o ./docker/embedded/images/chat-gateway.tar dvpchat-gateway:1.0.0
+docker save -o ./docker/embedded/images/chat-db.tar postgres:17-alpine
+docker save -o ./docker/embedded/images/chat-redis.tar redis:7-alpine
+docker save -o ./docker/embedded/images/chat-s3.tar chrislusf/seaweedfs:latest
+
 
 
 docker load -i dvpchat-embedded-images.tar.gz
+
+docker load -i ./docker/embedded/images/chat-api.tar
+docker load -i ./docker/embedded/images/chat-gateway.tar
+docker load -i ./docker/embedded/images/chat-db.tar
+docker load -i ./docker/embedded/images/chat-redis.tar
+docker load -i ./docker/embedded/images/chat-s3.tar
+
+
+
 docker compose -f docker-compose.embedded.yml up -d

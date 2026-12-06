@@ -313,6 +313,8 @@
   flex: 1;
   padding: 16px;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column-reverse;
 }
 
 .ec-msg-row {

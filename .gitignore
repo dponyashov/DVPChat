@@ -5,3 +5,6 @@ node_modules
 .agents
 .env
 diagrams
+/images
+*.tar
+.env.embedded

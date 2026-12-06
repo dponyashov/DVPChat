@@ -1,3 +1,5 @@
+import { getSubtle, isAnyCryptoKey } from "./subtle-fallback";
+
 // Вспомогательные функции кодирования ArrayBuffer <-> Base64
 function bufToBase64(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -42,14 +44,14 @@ export class ChatCryptoService {
     unlockedKeys: UserKeyBundle;
   }> {
     // 1. Пара ECDH для приватных диалогов
-    const ecdhPair = await crypto.subtle.generateKey(
+    const ecdhPair = await getSubtle().generateKey(
       { name: "ECDH", namedCurve: "P-256" },
       true,
       ["deriveKey"],
     );
 
     // 2. Пара RSA-OAEP для получения ключей групповых чатов
-    const rsaPair = await crypto.subtle.generateKey(
+    const rsaPair = await getSubtle().generateKey(
       {
         name: "RSA-OAEP",
         modulusLength: 2048,
@@ -61,13 +63,13 @@ export class ChatCryptoService {
     );
 
     const publicBundle: PublicKeyBundle = {
-      ecdhPublicJwk: await crypto.subtle.exportKey("jwk", ecdhPair.publicKey),
-      rsaPublicJwk: await crypto.subtle.exportKey("jwk", rsaPair.publicKey),
+      ecdhPublicJwk: await getSubtle().exportKey("jwk", ecdhPair.publicKey),
+      rsaPublicJwk: await getSubtle().exportKey("jwk", rsaPair.publicKey),
     };
 
     const privateBundle: UserKeyBundle = {
-      ecdhPrivateJwk: await crypto.subtle.exportKey("jwk", ecdhPair.privateKey),
-      rsaPrivateJwk: await crypto.subtle.exportKey("jwk", rsaPair.privateKey),
+      ecdhPrivateJwk: await getSubtle().exportKey("jwk", ecdhPair.privateKey),
+      rsaPrivateJwk: await getSubtle().exportKey("jwk", rsaPair.privateKey),
     };
 
     // 3. Шифруем приватную связку ключей PIN-кодом для хранения на сервере
@@ -76,7 +78,7 @@ export class ChatCryptoService {
     const pinKey = await this.deriveKeyFromPin(pinCode, salt);
 
     const encodedPriv = new TextEncoder().encode(JSON.stringify(privateBundle));
-    const encryptedPrivBuf = await crypto.subtle.encrypt(
+    const encryptedPrivBuf = await getSubtle().encrypt(
       { name: "AES-GCM", iv },
       pinKey,
       encodedPriv,
@@ -108,7 +110,7 @@ export class ChatCryptoService {
     const salt = base64ToBuf(keySaltBase64);
     const pinKey = await this.deriveKeyFromPin(pinCode, salt);
 
-    const decryptedBuf = await crypto.subtle.decrypt(
+    const decryptedBuf = await getSubtle().decrypt(
       { name: "AES-GCM", iv: base64ToBuf(iv) },
       pinKey,
       base64ToBuf(data),
@@ -121,7 +123,7 @@ export class ChatCryptoService {
     pinCode: string,
     salt: Uint8Array<ArrayBuffer>,
   ): Promise<CryptoKey> {
-    const baseKey = await crypto.subtle.importKey(
+    const baseKey = await getSubtle().importKey(
       "raw",
       new TextEncoder().encode(pinCode),
       "PBKDF2",
@@ -129,7 +131,7 @@ export class ChatCryptoService {
       ["deriveKey"],
     );
 
-    return crypto.subtle.deriveKey(
+    return getSubtle().deriveKey(
       {
         name: "PBKDF2",
         salt,
@@ -153,18 +155,17 @@ export class ChatCryptoService {
   ): Promise<CryptoKey> {
     const peerPublic: PublicKeyBundle = JSON.parse(peerPublicKeyJson);
 
-    const privKey =
-      myPrivateKeyOrJwk instanceof CryptoKey
-        ? myPrivateKeyOrJwk
-        : await crypto.subtle.importKey(
-            "jwk",
-            myPrivateKeyOrJwk,
-            { name: "ECDH", namedCurve: "P-256" },
-            false,
-            ["deriveKey"],
-          );
+    const privKey = isAnyCryptoKey(myPrivateKeyOrJwk)
+      ? myPrivateKeyOrJwk
+      : await getSubtle().importKey(
+          "jwk",
+          myPrivateKeyOrJwk,
+          { name: "ECDH", namedCurve: "P-256" },
+          false,
+          ["deriveKey"],
+        );
 
-    const pubKey = await crypto.subtle.importKey(
+    const pubKey = await getSubtle().importKey(
       "jwk",
       peerPublic.ecdhPublicJwk,
       { name: "ECDH", namedCurve: "P-256" },
@@ -172,7 +173,7 @@ export class ChatCryptoService {
       [],
     );
 
-    return crypto.subtle.deriveKey(
+    return getSubtle().deriveKey(
       { name: "ECDH", public: pubKey },
       privKey,
       { name: "AES-GCM", length: 256 },
@@ -189,7 +190,7 @@ export class ChatCryptoService {
    * Создает новый симметричный ключ для группы (вызывается при создании группы)
    */
   async generateGroupKey(): Promise<CryptoKey> {
-    return crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, [
+    return getSubtle().generateKey({ name: "AES-GCM", length: 256 }, true, [
       "encrypt",
       "decrypt",
     ]);
@@ -203,9 +204,9 @@ export class ChatCryptoService {
     memberPublicKeyJson: string,
   ): Promise<string> {
     const memberPublic: PublicKeyBundle = JSON.parse(memberPublicKeyJson);
-    const rawGroupKey = await crypto.subtle.exportKey("raw", groupKey);
+    const rawGroupKey = await getSubtle().exportKey("raw", groupKey);
 
-    const rsaPubKey = await crypto.subtle.importKey(
+    const rsaPubKey = await getSubtle().importKey(
       "jwk",
       memberPublic.rsaPublicJwk,
       { name: "RSA-OAEP", hash: "SHA-256" },
@@ -213,7 +214,7 @@ export class ChatCryptoService {
       ["encrypt"],
     );
 
-    const encrypted = await crypto.subtle.encrypt(
+    const encrypted = await getSubtle().encrypt(
       { name: "RSA-OAEP" },
       rsaPubKey,
       rawGroupKey,
@@ -228,24 +229,23 @@ export class ChatCryptoService {
     encryptedGroupKeyBase64: string,
     myRsaPrivateKeyOrJwk: JsonWebKey | CryptoKey,
   ): Promise<CryptoKey> {
-    const rsaPrivKey =
-      myRsaPrivateKeyOrJwk instanceof CryptoKey
-        ? myRsaPrivateKeyOrJwk
-        : await crypto.subtle.importKey(
-            "jwk",
-            myRsaPrivateKeyOrJwk,
-            { name: "RSA-OAEP", hash: "SHA-256" },
-            false,
-            ["decrypt"],
-          );
+    const rsaPrivKey = isAnyCryptoKey(myRsaPrivateKeyOrJwk)
+      ? myRsaPrivateKeyOrJwk
+      : await getSubtle().importKey(
+          "jwk",
+          myRsaPrivateKeyOrJwk,
+          { name: "RSA-OAEP", hash: "SHA-256" },
+          false,
+          ["decrypt"],
+        );
 
-    const rawGroupKey = await crypto.subtle.decrypt(
+    const rawGroupKey = await getSubtle().decrypt(
       { name: "RSA-OAEP" },
       rsaPrivKey,
       base64ToBuf(encryptedGroupKeyBase64),
     );
 
-    return crypto.subtle.importKey(
+    return getSubtle().importKey(
       "raw",
       rawGroupKey,
       { name: "AES-GCM" },
@@ -265,7 +265,7 @@ export class ChatCryptoService {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const encoded = new TextEncoder().encode(plaintext);
 
-    const encrypted = await crypto.subtle.encrypt(
+    const encrypted = await getSubtle().encrypt(
       { name: "AES-GCM", iv },
       chatAesKey,
       encoded,
@@ -282,7 +282,7 @@ export class ChatCryptoService {
     ivBase64: string,
     chatAesKey: CryptoKey,
   ): Promise<string> {
-    const decrypted = await crypto.subtle.decrypt(
+    const decrypted = await getSubtle().decrypt(
       { name: "AES-GCM", iv: base64ToBuf(ivBase64) },
       chatAesKey,
       base64ToBuf(ciphertextBase64),
@@ -305,20 +305,20 @@ export class ChatCryptoService {
         ? fileInput
         : await fileInput.arrayBuffer();
 
-    const fileKey = await crypto.subtle.generateKey(
+    const fileKey = await getSubtle().generateKey(
       { name: "AES-GCM", length: 256 },
       true,
       ["encrypt", "decrypt"],
     );
     const iv = crypto.getRandomValues(new Uint8Array(12));
 
-    const encryptedBuffer = await crypto.subtle.encrypt(
+    const encryptedBuffer = await getSubtle().encrypt(
       { name: "AES-GCM", iv },
       fileKey,
       arrayBuffer,
     );
 
-    const rawFileKey = await crypto.subtle.exportKey("raw", fileKey);
+    const rawFileKey = await getSubtle().exportKey("raw", fileKey);
 
     return {
       encryptedBlob: new Blob([encryptedBuffer], {
@@ -335,7 +335,7 @@ export class ChatCryptoService {
     fileIvBase64: string,
     originalMimeType: string,
   ): Promise<Blob> {
-    const fileKey = await crypto.subtle.importKey(
+    const fileKey = await getSubtle().importKey(
       "raw",
       base64ToBuf(fileKeyBase64),
       { name: "AES-GCM" },
@@ -343,7 +343,7 @@ export class ChatCryptoService {
       ["decrypt"],
     );
 
-    const decryptedBuffer = await crypto.subtle.decrypt(
+    const decryptedBuffer = await getSubtle().decrypt(
       { name: "AES-GCM", iv: base64ToBuf(fileIvBase64) },
       fileKey,
       encryptedBuffer,

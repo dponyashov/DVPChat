@@ -1,4 +1,4 @@
-import { type UserKeyBundle } from "@chat/core";
+import { getSubtle, type UserKeyBundle } from "@chat/core";
 
 const DB_NAME = "enterprise-chat-keystore";
 const STORE_NAME = "keys";
@@ -30,19 +30,20 @@ export class KeyStorageService {
     userId: string,
     bundle: UserKeyBundle,
   ): Promise<StoredCryptoKeys> {
-    const ecdhPrivateKey = await crypto.subtle.importKey(
+    const subtle = getSubtle();
+    const ecdhPrivateKey = await subtle.importKey(
       "jwk",
       bundle.ecdhPrivateJwk,
       { name: "ECDH", namedCurve: "P-256" },
-      false, // <-- Запрещаем экспорт ключа из браузера (защита от XSS)
+      false,
       ["deriveKey"],
     );
 
-    const rsaPrivateKey = await crypto.subtle.importKey(
+    const rsaPrivateKey = await subtle.importKey(
       "jwk",
       bundle.rsaPrivateJwk,
       { name: "RSA-OAEP", hash: "SHA-256" },
-      false, // <-- Запрещаем экспорт ключа из браузера
+      false,
       ["decrypt"],
     );
 

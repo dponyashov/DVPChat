@@ -4,6 +4,11 @@ WORKDIR /app
 
 # Копируем package.json для кэширования зависимостей
 COPY packages/chat-web/package*.json ./packages/chat-web/
+COPY packages/chat-core/package*.json ./packages/chat-core/
+COPY packages/chat-web/package*.json ./packages/chat-web/
+
+RUN npm --prefix packages/chat-core ci
+RUN npm --prefix packages/chat-web ci
 RUN npm --prefix packages/chat-web ci
 
 # Копируем исходники chat-core и chat-web
