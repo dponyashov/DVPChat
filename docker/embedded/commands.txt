@@ -1,0 +1,12 @@
+docker build -t dvpchat-api:1.0.0 -f packages/chat-api/Dockerfile ./packages/chat-api
+docker build -t dvpchat-gateway:1.0.0 -f packages/chat-web/Dockerfile .
+
+docker pull postgres:16-alpine
+docker pull redis:7-alpine
+docker pull chrislusf/seaweedfs:latest
+
+docker save   dvpchat-api:1.0.0   dvpchat-gateway:1.0.0   postgres:16-alpine   redis:7-alpine   chrislusf/seaweedfs:latest   | gzip > ./docker/embedded/images/dvpchat-embedded-images.tar.gz
+
+
+docker load -i dvpchat-embedded-images.tar.gz
+docker compose -f docker-compose.embedded.yml up -d

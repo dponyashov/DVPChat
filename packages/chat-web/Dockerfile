@@ -1,0 +1,21 @@
+# Этап 1: Сборка React + Vite (index.html + chat-widget.js)
+FROM node:22-alpine AS builder
+WORKDIR /app
+
+# Копируем package.json для кэширования зависимостей
+COPY packages/chat-web/package*.json ./packages/chat-web/
+RUN npm --prefix packages/chat-web ci
+
+# Копируем исходники chat-core и chat-web
+COPY packages/chat-core ./packages/chat-core
+COPY packages/chat-web ./packages/chat-web
+
+# Собираем production-бандл (без зависимости от dev .env)
+ENV NODE_ENV=production
+RUN npm --prefix packages/chat-web run build
+
+# Этап 2: Финальный образ Nginx со встроенной статикой
+FROM nginx:alpine
+COPY nginx/nginx.embedded.conf /etc/nginx/nginx.conf
+COPY --from=builder /app/packages/chat-web/dist /usr/share/nginx/html
+EXPOSE 80
