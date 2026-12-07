@@ -211,6 +211,11 @@ export class ChatsService {
       orderBy: { createdAt: 'desc' },
       include: {
         sender: { select: { id: true, displayName: true, avatarUrl: true } },
+        reactions: {
+          include: {
+            user: { select: { id: true, displayName: true } },
+          },
+        },
       },
     });
   }
