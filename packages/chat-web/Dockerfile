@@ -23,4 +23,8 @@ RUN npm --prefix packages/chat-web run build
 FROM nginx:alpine
 COPY nginx/nginx.embedded.conf /etc/nginx/nginx.conf
 COPY --from=builder /app/packages/chat-web/dist /usr/share/nginx/html
+RUN chmod -R 777 /var/cache/nginx /var/log/nginx /tmp
 EXPOSE 80
+ENTRYPOINT []
+# Команда для запуска Nginx при старте контейнера
+CMD ["nginx", "-g", "daemon off;"]

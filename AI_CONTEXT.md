@@ -5,7 +5,7 @@
 Корпоративный мессенджер со сквозным шифрованием (E2EE), спроектированный для двух сценариев эксплуатации:
 
 1. **Standalone (Автономный сервер в интернете)**: самостоятельное веб/мобильное приложение с регистрацией и входом пользователей через Keycloak (`realm: chat`) с использованием кастомных форм UI.
-2. **Embedded (Встраиваемый виджет в закрытом контуре)**: работа внутри «главного приложения» (`window.EnterpriseChat.mount`) по чистому HTTP в локальной сети (`10.14.24.51:5555` + порт чата `5175`) без Keycloak и без сборки контейнеров на сервере — поставка в виде готовых Docker-образов (`.tar.gz`) + `.env` + `docker-compose.embedded.yml`.
+2. **Embedded (Встраиваемый виджет в закрытом контуре)**: работа внутри «главного приложения» (`window.EnterpriseChat.mount`) по чистому HTTP в локальной сети (`10.14.24.51:5555` + порт шлюза чата `5175`) без Keycloak и без сборки контейнеров на сервере — поставка в виде готовых Docker-образов (`.tar.gz`) + `.env` + `docker-compose.embedded.yml`.
 
 ---
 
@@ -17,10 +17,11 @@ DVPChat/
 ├── prisma-migration.md            # Пошаговый регламент создания и накатки миграций БД при обновлениях
 ├── docker-compose.dev.yml         # Dev-инфраструктура (PostgreSQL 17, Redis 7, SeaweedFS, Keycloak, Nginx, mobile-android-builder)
 ├── docker-compose.embedded.yml    # Production-стек для закрытого сервера (без Keycloak, только готовые image:)
-├── .env / .env.example            # Переменные окружения (DB, Redis, S3, Keycloak, External OAuth, VITE_*, EXPO_PUBLIC_*)
+├── .env / .env.example            # Переменные окружения для dev/standalone
+├── .env.embedded.example          # Шаблон переменных окружения для изолированного сервера (Embedded)
 ├── nginx/
 │   ├── nginx.conf                 # Reverse-proxy для dev/standalone (включая /auth/ -> Keycloak и CORS для S3)
-│   └── nginx.embedded.conf        # Reverse-proxy для embedded-образа (без /auth/, статика вшита в образ)
+│   └── nginx.embedded.conf        # Reverse-proxy для embedded-образа (без /auth/, pid в /tmp, статика вшита в образ)
 └── packages/
     ├── chat-api/                  # Backend: NestJS + Prisma + PostgreSQL 17 + Redis + Socket.IO + S3 (Presigned URLs)
     ├── chat-core/                 # Общая логика: E2EE (Web Crypto + pure-JS HTTP fallback) и i18n (ru.json, en.json)
@@ -41,9 +42,10 @@ DVPChat/
     - `POST /api/auth/login` (`{ email, password }`): аутентификация через `grant_type=password`.
     - `POST /api/auth/refresh` (`{ refreshToken }`): обновление `accessToken`.
   - `MultiOAuthService` принимает токены Keycloak с обоими `iss`: публичным (`KEYCLOAK_ISSUER`) и внутренним (`http://keycloak:8080/auth/realms/chat`).
-- **`EXTERNAL`** (Embedded-режим внутри главного приложения):
+- **`EXTERNAL`** (Embedded-режим внутри главного приложения ERP на `10.14.24.51:5555`):
   - Виджет монтируется через `window.EnterpriseChat.mount(container, { apiUrl, getAccessToken })`.
-  - Токен главного приложения проверяется в `MultiOAuthService` по `HS256` (`EXTERNAL_OAUTH_SECRET`) или `RS256` (`EXTERNAL_OAUTH_JWKS_URI`).
+  - В родительском компоненте ERP (`ChatPage.tsx` / `CorporateChat.tsx`) токен из Redux передаётся через `tokenRef` + `useCallback`, а рендер виджета откладывается до появления `accessToken` (`if (!accessToken) return ...`), чтобы исключить отправку `Bearer null` при начальной загрузке.
+  - Токен главного приложения проверяется в `MultiOAuthService` по `HS256` (`EXTERNAL_OAUTH_SECRET`, `EXTERNAL_OAUTH_SECRET_BASE64=true` для Base64-секретов Spring Boot).
 
 ### 3.2. База данных (`PostgreSQL 17` + `Prisma`)
 
@@ -68,7 +70,7 @@ DVPChat/
   - Контейнер `.ec-messages-area` использует `display: flex; flex-direction: column-reverse;` с внутренней flex-обёрткой (`flex-direction: column; margin-top: auto;`), а при смене чата/новом сообщении выставляется `scrollTop = 0`. Это нативно удерживает скролл на последнем сообщении без скачков во всех браузерах (Chrome, Firefox).
 - **S3 / SeaweedFS (`/chat-attachments/`)**:
   - Загрузка аватарок и вложений идёт напрямую из браузера по Presigned URL.
-  - `S3_PUBLIC_ENDPOINT` в `.env` должен совпадать с внешним адресом и портом шлюза чата (например, `http://10.14.24.51:5175`), а в `CORS_ORIGINS` указывается адрес основного приложения (`http://10.14.24.51:5555`).
+  - `S3_PUBLIC_ENDPOINT` в `.env` должен совпадать с внешним адресом и портом шлюза чата (`http://10.14.24.51:5175`), а в `CORS_ORIGINS` указывается адрес основного приложения (`http://10.14.24.51:5555`).
   - В `nginx.conf` и `nginx.embedded.conf` в `location /chat-attachments/` настроена обработка `OPTIONS` и заголовки `Access-Control-Allow-Origin: *` для `PUT`/`GET`.
 
 ---
@@ -98,16 +100,21 @@ docker save \
   chrislusf/seaweedfs:latest \
   | gzip > dvpchat-embedded-images.tar.gz
 
-# 3. На целевом сервере (например, 10.14.24.51, порт чата CHAT_HTTP_PORT=5175):
+# 3. На целевом сервере (10.14.24.51, порт чата CHAT_HTTP_PORT=5175):
 docker load -i dvpchat-embedded-images.tar.gz
 docker compose -f docker-compose.embedded.yml up -d
 ```
+
+#### Важные нюансы эксплуатации на закрытом сервере (`docker-compose.embedded.yml`):
+
+1. В `.env` обязательно должны присутствовать переменные `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URI` и `S3_BUCKET` (требуются схемой валидации конфигурации при старте `chat-api`, даже если Keycloak не используется).
+2. Для `chat-gateway` (`nginx:alpine`) в `docker-compose.embedded.yml` задано `security_opt: ["seccomp=unconfined"]` (и `pid /tmp/nginx.pid;` в `nginx.embedded.conf`), чтобы избежать блокировки системного вызова `pwrite` на серверах со старой версией Docker/runc.
 
 ---
 
 ## 6. Текущий статус и дальнейшие задачи
 
-- **[Готово]** `chat-api`: E2EE, чаты, файлы S3, WebSockets, авторизация Keycloak + External OAuth, автомиграции Prisma на PostgreSQL 17.
+- **[Готово]** `chat-api`: E2EE, чаты, файлы S3, WebSockets, авторизация Keycloak + External OAuth (`HS256` + Base64), автомиграции Prisma на PostgreSQL 17.
 - **[Готово]** `chat-core` & `chat-web`: pure-JS HTTP крипто-фолбэк (`subtle-fallback.ts`) для работы по чистому HTTP без настройки клиентских ПК, кастомные формы входа/регистрации, выход из аккаунта, Standalone и Embedded (`EnterpriseChat.mount`), загрузка файлов на порту `5175`, стабильный автоскролл ленты (`column-reverse`).
-- **[Готово]** `Embedded Deploy`: `packages/chat-web/Dockerfile`, `nginx/nginx.embedded.conf`, `docker-compose.embedded.yml`, `prisma-migration.md`.
+- **[Готово]** `Embedded Deploy`: `packages/chat-web/Dockerfile`, `nginx/nginx.embedded.conf`, `docker-compose.embedded.yml`, `.env.embedded.example`, `prisma-migration.md`. Проверено в бою на `10.14.24.51:5555` + `10.14.24.51:5175`.
 - **[В очереди]** `chat-mobile` (React Native / Expo SDK 58): починить сборку Android APK после `expo prebuild` (`:react-native-nitro-modules` + Maven mirror) и перенести кастомные формы входа/регистрации через `/api/auth/login` и `/api/auth/register`.
