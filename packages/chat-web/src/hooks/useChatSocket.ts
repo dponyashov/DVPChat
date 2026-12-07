@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { type TokenProvider } from "../services/api.client";
-import { type RawMessage } from "../components/MessageBubble";
+import {
+  type MessageReactionItem,
+  type RawMessage,
+} from "../components/MessageBubble";
 import { type ChatItem } from "../types/chat.types";
 
 interface UseChatSocketParams {
@@ -31,8 +34,6 @@ export function useChatSocket({
   const activeChatIdRef = useRef<string | null>(activeChatId);
   const profileIdRef = useRef<string | undefined>(profileId);
   const getAccessTokenRef = useRef<TokenProvider>(getAccessToken);
-
-  // Храним ID уже учтённых входящих сообщений, чтобы исключить двойной подсчёт
   const processedMsgIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -75,19 +76,22 @@ export function useChatSocket({
       },
     );
 
+    socket.on("chat:added", (newChat: ChatItem) => {
+      setChats((prev) =>
+        prev.some((c) => c.id === newChat.id) ? prev : [newChat, ...prev],
+      );
+      socket.emit("chat:join", { chatId: newChat.id });
+    });
+
     socket.on(
       "message:new",
       (msg: RawMessage & { clientMessageId?: string }) => {
-        // Игнорируем дубликат, если это сообщение уже было обработано
-        if (processedMsgIdsRef.current.has(msg.id)) {
-          return;
-        }
+        if (processedMsgIdsRef.current.has(msg.id)) return;
         processedMsgIdsRef.current.add(msg.id);
 
         const currentChatId = activeChatIdRef.current;
         const myId = profileIdRef.current;
 
-        // Если сообщение пришло в закрытый чат от собеседника — прибавляем ровно 1
         if (msg.chatId !== currentChatId) {
           if (msg.senderId !== myId) {
             setChats((prev) =>
@@ -101,7 +105,6 @@ export function useChatSocket({
           return;
         }
 
-        // Если чат открыт — добавляем сообщение в ленту
         setMessages((prev) => {
           if (
             msg.clientMessageId &&
@@ -117,6 +120,70 @@ export function useChatSocket({
 
         if (msg.senderId !== myId) {
           socket.emit("chat:read", { chatId: msg.chatId });
+        }
+      },
+    );
+
+    socket.on("message:updated", (updated: RawMessage) => {
+      if (updated.chatId !== activeChatIdRef.current) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === updated.id ? { ...updated, status: "sent" } : m,
+        ),
+      );
+    });
+
+    socket.on("message:deleted", (data: { id: string; chatId: string }) => {
+      if (data.chatId !== activeChatIdRef.current) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === data.id
+            ? { ...m, isDeleted: true, ciphertext: "", iv: "" }
+            : m,
+        ),
+      );
+    });
+
+    socket.on(
+      "message:reactions",
+      (data: {
+        messageId: string;
+        chatId: string;
+        reactions: MessageReactionItem[];
+      }) => {
+        if (data.chatId !== activeChatIdRef.current) return;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === data.messageId ? { ...m, reactions: data.reactions } : m,
+          ),
+        );
+      },
+    );
+
+    socket.on(
+      "chat:typing",
+      (data: {
+        chatId: string;
+        userId: string;
+        displayName: string;
+        isTyping: boolean;
+      }) => {
+        if (
+          data.chatId !== activeChatIdRef.current ||
+          data.userId === profileIdRef.current
+        ) {
+          return;
+        }
+        if (data.isTyping) {
+          setTypingUser(data.displayName);
+          if (typingTimeoutRef.current) {
+            window.clearTimeout(typingTimeoutRef.current);
+          }
+          typingTimeoutRef.current = window.setTimeout(() => {
+            setTypingUser(null);
+          }, 3000);
+        } else {
+          setTypingUser(null);
         }
       },
     );
@@ -141,33 +208,6 @@ export function useChatSocket({
       },
     );
 
-    socket.on(
-      "chat:typing",
-      (data: {
-        chatId: string;
-        userId: string;
-        displayName: string;
-        isTyping: boolean;
-      }) => {
-        if (
-          data.chatId === activeChatIdRef.current &&
-          data.userId !== profileIdRef.current
-        ) {
-          if (typingTimeoutRef.current)
-            window.clearTimeout(typingTimeoutRef.current);
-          if (data.isTyping) {
-            setTypingUser(data.displayName);
-            typingTimeoutRef.current = window.setTimeout(
-              () => setTypingUser(null),
-              4000,
-            );
-          } else {
-            setTypingUser(null);
-          }
-        }
-      },
-    );
-
     socketRef.current = socket;
 
     return () => {
@@ -188,6 +228,21 @@ export function useChatSocket({
     [],
   );
 
+  const emitEditMessage = useCallback(
+    (payload: { messageId: string; ciphertext: string; iv: string }) => {
+      socketRef.current?.emit("message:edit", payload);
+    },
+    [],
+  );
+
+  const emitDeleteMessage = useCallback((messageId: string) => {
+    socketRef.current?.emit("message:delete", { messageId });
+  }, []);
+
+  const emitToggleReaction = useCallback((messageId: string, emoji: string) => {
+    socketRef.current?.emit("message:react", { messageId, emoji });
+  }, []);
+
   const emitTyping = useCallback((chatId: string, isTyping: boolean) => {
     socketRef.current?.emit("chat:typing", { chatId, isTyping });
   }, []);
@@ -201,6 +256,9 @@ export function useChatSocket({
     typingUser,
     onlineUserIds,
     emitSendMessage,
+    emitEditMessage,
+    emitDeleteMessage,
+    emitToggleReaction,
     emitTyping,
     emitJoinAndRead,
   };

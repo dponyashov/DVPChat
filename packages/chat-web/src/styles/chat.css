@@ -1,3 +1,11 @@
+.ec-app {
+  --ec-msg-font-size: 14.5px;
+}
+.ec-msg-text,
+.ec-input-field {
+  font-size: var(--ec-msg-font-size);
+}
+
 /* Базовый контейнер (изолирован от стилей родительского ERP-приложения) */
 .ec-app {
   display: flex;
@@ -67,7 +75,7 @@
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid #d1d5db;
-  font-size: 14px;
+  font-size: var(--ec-msg-font-size);
   font-family: inherit;
 }
 
@@ -349,6 +357,7 @@
   border-radius: 12px;
   background: #f3f4f6;
   color: #111827;
+  font-size: var(--ec-msg-font-size);
 }
 
 .ec-msg-row.own .ec-msg-bubble {
@@ -542,4 +551,187 @@
 .ec-online-text {
   font-size: 12px;
   color: #10b981;
+}
+
+/* Цитаты, пересылка, действия над сообщениями и реакции */
+.ec-msg-bubble-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ec-msg-row.own .ec-msg-bubble-wrap {
+  flex-direction: row-reverse;
+}
+
+.ec-msg-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.ec-msg-row:hover .ec-msg-actions {
+  opacity: 1;
+}
+
+.ec-msg-action-btn {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  color: #4b5563;
+  border-radius: 6px;
+  padding: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ec-msg-action-btn:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.ec-msg-action-btn.danger:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.ec-reaction-picker {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: 4px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 20px;
+  padding: 4px 8px;
+  display: flex;
+  gap: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  z-index: 20;
+}
+
+.ec-msg-row.own .ec-reaction-picker {
+  left: auto;
+  right: 0;
+}
+
+.ec-emoji-btn {
+  background: none;
+  border: none;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+.ec-emoji-btn:hover {
+  background: #f3f4f6;
+}
+
+.ec-reactions-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.ec-reaction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ec-reaction-chip.mine {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.ec-msg-quote {
+  border-left: 3px solid #2563eb;
+  background: rgba(0, 0, 0, 0.05);
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.ec-msg-row.own .ec-msg-quote {
+  border-left-color: #93c5fd;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.ec-msg-quote-author {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.ec-msg-quote-text {
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+.ec-msg-forwarded {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  opacity: 0.85;
+  margin-bottom: 4px;
+}
+
+.ec-msg-deleted {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+.ec-msg-edited {
+  margin-right: 4px;
+  font-style: italic;
+}
+
+.ec-reply-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  background: #f3f4f6;
+  border-left: 3px solid #2563eb;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.ec-reply-banner-text {
+  color: #6b7280;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 400px;
+}
+
+.ec-emoji-popover {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px;
+  margin-bottom: 8px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
 }

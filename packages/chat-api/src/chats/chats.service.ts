@@ -13,12 +13,14 @@ import {
   CreatePrivateChatDto,
   UpdateMemberRoleDto,
 } from './dto/chats.dto';
+import { ChatGateway } from './chat.gateway';
 
 @Injectable()
 export class ChatsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly chatGateway: ChatGateway,
   ) {}
 
   // 1. Создание или получение существующего приватного чата
@@ -59,7 +61,7 @@ export class ChatsService {
       return existingChat;
     }
 
-    return this.prisma.chat.create({
+    const created = this.prisma.chat.create({
       data: {
         type: ChatType.PRIVATE,
         members: {
@@ -84,6 +86,12 @@ export class ChatsService {
         },
       },
     });
+
+    this.chatGateway.notifyUsersAboutChat([currentUserId, dto.targetUserId], {
+      ...created,
+      unreadCount: 0,
+    });
+    return created;
   }
 
   // 2. Создание группового чата
@@ -100,7 +108,7 @@ export class ChatsService {
       );
     }
 
-    return this.prisma.chat.create({
+    const created = this.prisma.chat.create({
       data: {
         type: ChatType.GROUP,
         title: dto.title,
@@ -127,6 +135,12 @@ export class ChatsService {
         },
       },
     });
+
+    this.chatGateway.notifyUsersAboutChat(
+      dto.members.map((m) => m.userId),
+      { ...created, unreadCount: 0 },
+    );
+    return created;
   }
 
   // 3. Список всех чатов текущего пользователя + последнее сообщение
@@ -211,7 +225,7 @@ export class ChatsService {
       throw new ForbiddenException('Only OWNER or ADMIN can add members');
     }
 
-    return this.prisma.chatMember.create({
+    const member = this.prisma.chatMember.create({
       data: {
         chatId,
         userId: dto.userId,
@@ -219,6 +233,32 @@ export class ChatsService {
         role: dto.role || MemberRole.MEMBER,
       },
     });
+
+    const fullChat = await this.prisma.chat.findUnique({
+      where: { id: chatId },
+      include: {
+        members: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                displayName: true,
+                avatarUrl: true,
+                publicKey: true,
+              },
+            },
+          },
+        },
+        messages: { orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+    });
+    if (fullChat) {
+      this.chatGateway.notifyUsersAboutChat([dto.userId], {
+        ...fullChat,
+        unreadCount: 0,
+      });
+    }
+    return member;
   }
 
   // 6. Изменение роли участника (доступно только OWNER)

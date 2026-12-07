@@ -8,6 +8,8 @@ import { useAuthAndKeys } from "./useAuthAndKeys";
 import { useChatSocket } from "./useChatSocket";
 import { useChatActions } from "./useChatActions";
 
+const ACTIVE_CHAT_STORAGE_KEY = "ec_active_chat_id";
+
 export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
   const cryptoService = useMemo(() => new ChatCryptoService(), []);
   const keyStorage = useMemo(() => new KeyStorageService(), []);
@@ -17,8 +19,23 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
   );
 
   const [chats, setChats] = useState<ChatItem[]>([]);
-  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [activeChatId, setActiveChatIdState] = useState<string | null>(() =>
+    sessionStorage.getItem(ACTIVE_CHAT_STORAGE_KEY),
+  );
   const [messages, setMessages] = useState<RawMessage[]>([]);
+
+  const setActiveChatId: React.Dispatch<React.SetStateAction<string | null>> =
+    useCallback((value) => {
+      setActiveChatIdState((prev) => {
+        const next = typeof value === "function" ? value(prev) : value;
+        if (next) {
+          sessionStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, next);
+        } else {
+          sessionStorage.removeItem(ACTIVE_CHAT_STORAGE_KEY);
+        }
+        return next;
+      });
+    }, []);
 
   const auth = useAuthAndKeys(apiClient, cryptoService, keyStorage);
 
@@ -44,6 +61,9 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     setActiveChatId,
     setMessages,
     emitSendMessage: socket.emitSendMessage,
+    emitEditMessage: socket.emitEditMessage,
+    emitDeleteMessage: socket.emitDeleteMessage,
+    emitToggleReaction: socket.emitToggleReaction,
     emitTyping: socket.emitTyping,
     emitJoinAndRead: socket.emitJoinAndRead,
   });
@@ -51,7 +71,7 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
   const lockChat = useCallback(async () => {
     await auth.lockChat();
     setActiveChatId(null);
-  }, [auth]);
+  }, [auth, setActiveChatId]);
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
 

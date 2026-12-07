@@ -281,4 +281,131 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       body: JSON.stringify(notifications),
     });
   }
+
+  // Уведомление конкретных пользователей о добавлении в новую или существующую беседу
+  notifyUsersAboutChat(userIds: string[], chat: any) {
+    for (const userId of userIds) {
+      this.server.to(`user:${userId}`).emit('chat:added', chat);
+    }
+  }
+  @UseGuards(WsAuthGuard)
+  @SubscribeMessage('message:edit')
+  async handleEditMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody()
+    payload: { messageId: string; ciphertext: string; iv: string },
+  ) {
+    const user: User = client.data.user;
+    const existing = await this.prisma.message.findUnique({
+      where: { id: payload.messageId },
+    });
+    if (!existing || existing.senderId !== user.id || existing.isDeleted) {
+      throw new WsException('Cannot edit this message');
+    }
+
+    const updated = await this.prisma.message.update({
+      where: { id: payload.messageId },
+      data: {
+        ciphertext: payload.ciphertext,
+        iv: payload.iv,
+        isEdited: true,
+      },
+      include: {
+        sender: { select: { id: true, displayName: true, avatarUrl: true } },
+        reactions: {
+          include: { user: { select: { id: true, displayName: true } } },
+        },
+      },
+    });
+
+    this.server.to(`chat:${existing.chatId}`).emit('message:updated', updated);
+  }
+
+  @UseGuards(WsAuthGuard)
+  @SubscribeMessage('message:delete')
+  async handleDeleteMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { messageId: string },
+  ) {
+    const user: User = client.data.user;
+    const existing = await this.prisma.message.findUnique({
+      where: { id: payload.messageId },
+    });
+    if (!existing) throw new WsException('Message not found');
+
+    if (existing.senderId !== user.id) {
+      const member = await this.prisma.chatMember.findUnique({
+        where: { chatId_userId: { chatId: existing.chatId, userId: user.id } },
+      });
+      if (
+        !member ||
+        (member.role !== MemberRole.OWNER && member.role !== MemberRole.ADMIN)
+      ) {
+        throw new WsException('No permission to delete this message');
+      }
+    }
+
+    await this.prisma.message.update({
+      where: { id: payload.messageId },
+      data: { isDeleted: true, ciphertext: '', iv: '' },
+    });
+
+    this.server.to(`chat:${existing.chatId}`).emit('message:deleted', {
+      id: existing.id,
+      chatId: existing.chatId,
+    });
+  }
+
+  @UseGuards(WsAuthGuard)
+  @SubscribeMessage('message:react')
+  async handleToggleReaction(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { messageId: string; emoji: string },
+  ) {
+    const user: User = client.data.user;
+    const msg = await this.prisma.message.findUnique({
+      where: { id: payload.messageId },
+    });
+    if (!msg || msg.isDeleted) throw new WsException('Message not found');
+
+    const member = await this.prisma.chatMember.findUnique({
+      where: { chatId_userId: { chatId: msg.chatId, userId: user.id } },
+    });
+    if (!member) throw new WsException('Not a chat member');
+
+    const whereUnique = {
+      messageId_userId_emoji: {
+        messageId: payload.messageId,
+        userId: user.id,
+        emoji: payload.emoji,
+      },
+    };
+
+    const existingReaction = await this.prisma.messageReaction.findUnique({
+      where: whereUnique,
+    });
+
+    if (existingReaction) {
+      await this.prisma.messageReaction.delete({ where: whereUnique });
+    } else {
+      await this.prisma.messageReaction.create({
+        data: {
+          messageId: payload.messageId,
+          userId: user.id,
+          emoji: payload.emoji,
+        },
+      });
+    }
+
+    const reactions = await this.prisma.messageReaction.findMany({
+      where: { messageId: payload.messageId },
+      include: { user: { select: { id: true, displayName: true } } },
+    });
+
+    this.server.to(`chat:${msg.chatId}`).emit('message:reactions', {
+      messageId: payload.messageId,
+      chatId: msg.chatId,
+      reactions,
+    });
+  }
 }

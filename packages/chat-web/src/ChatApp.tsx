@@ -7,8 +7,13 @@ import { ChatSidebar } from "./components/ChatSidebar";
 import { ChatHeader } from "./components/ChatHeader";
 import { NewChatModal } from "./components/NewChatModal";
 import { GroupSettingsModal } from "./components/GroupSettingsModal";
-import { MessageBubble } from "./components/MessageBubble";
-import { MessageInput } from "./components/MessageInput";
+import { ForwardModal } from "./components/ForwardModal";
+import { MessageBubble, type ForwardData } from "./components/MessageBubble";
+import {
+  MessageInput,
+  type EditTarget,
+  type ReplyTarget,
+} from "./components/MessageInput";
 
 interface ChatAppProps {
   apiUrl: string;
@@ -25,17 +30,37 @@ export const ChatApp: React.FC<ChatAppProps> = ({
   const engine = useChatEngine(apiUrl, getAccessToken);
   const [showNewChat, setShowNewChat] = useState(false);
   const [showGroupSettings, setShowGroupSettings] = useState(false);
-  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
+  const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
+  const [forwardData, setForwardData] = useState<ForwardData | null>(null);
 
-  // Прокручиваем в самый низ (для column-reverse низ — это scrollTop = 0) только при смене чата или отправке своего сообщения
+  const appRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const lastValidChatKeyRef = useRef<{
+    chatId: string;
+    key: CryptoKey;
+  } | null>(null);
+
+  useEffect(() => {
+    const savedFontSize = localStorage.getItem("ec_font_size");
+    if (savedFontSize && appRef.current) {
+      appRef.current.style.setProperty("--ec-msg-font-size", savedFontSize);
+    }
+  }, [engine.unlockedKeys]);
+
+  // Сбрасываем режим ответа/редактирования при смене беседы
+  useEffect(() => {
+    setReplyTo(null);
+    setEditTarget(null);
+    const el = messagesContainerRef.current;
+    if (el) el.scrollTop = 0;
+  }, [engine.activeChat?.id]);
+
   useEffect(() => {
     const el = messagesContainerRef.current;
-    if (el) {
-      el.scrollTop = 0;
-    }
-  }, [engine.activeChat?.id, engine.messages.length]);
-
-  if (engine.loading) {
+    if (el) el.scrollTop = 0;
+  }, [engine.messages.length]);
+  if (engine.loading && !engine.profile) {
     return <div className="ec-loading">{t("common.loading")}</div>;
   }
 
@@ -51,7 +76,27 @@ export const ChatApp: React.FC<ChatAppProps> = ({
   if (!engine.profile) return null;
 
   const { activeChat, activeChatKey, profile } = engine;
+
+  if (activeChat && activeChatKey) {
+    lastValidChatKeyRef.current = {
+      chatId: activeChat.id,
+      key: activeChatKey,
+    };
+  } else if (!activeChat) {
+    lastValidChatKeyRef.current = null;
+  }
+
+  const effectiveChatKey =
+    activeChatKey ||
+    (activeChat && lastValidChatKeyRef.current?.chatId === activeChat.id
+      ? lastValidChatKeyRef.current.key
+      : null);
+
   const myMembership = activeChat?.members.find((m) => m.userId === profile.id);
+  const isGroupAdmin =
+    activeChat?.type === "GROUP" &&
+    (myMembership?.role === "OWNER" || myMembership?.role === "ADMIN");
+
   const peerId =
     activeChat?.type === "PRIVATE"
       ? activeChat.members.find((m) => m.userId !== profile.id)?.userId
@@ -59,7 +104,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({
   const isPeerOnline = peerId ? engine.onlineUserIds.has(peerId) : false;
 
   return (
-    <div className="ec-app">
+    <div className="ec-app" ref={appRef}>
       <ChatSidebar
         profile={profile}
         chats={engine.chats}
@@ -75,7 +120,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({
       />
 
       <div className="ec-main">
-        {activeChat && activeChatKey ? (
+        {activeChat && effectiveChatKey ? (
           <>
             <ChatHeader
               chat={activeChat}
@@ -87,44 +132,54 @@ export const ChatApp: React.FC<ChatAppProps> = ({
             />
 
             <div className="ec-messages-area" ref={messagesContainerRef}>
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  marginTop: "auto",
-                }}
-              >
-                {engine.messages.map((msg) => {
-                  const msgTime = new Date(msg.createdAt).getTime();
-                  const isRead = activeChat.members.some(
-                    (m) =>
-                      m.userId !== profile.id &&
-                      m.lastReadAt &&
-                      new Date(m.lastReadAt).getTime() >= msgTime,
-                  );
+              {[...engine.messages].reverse().map((msg) => {
+                const msgTime = new Date(msg.createdAt).getTime();
+                const isRead = activeChat.members.some(
+                  (m) =>
+                    m.userId !== profile.id &&
+                    m.lastReadAt &&
+                    new Date(m.lastReadAt).getTime() >= msgTime,
+                );
 
-                  return (
-                    <MessageBubble
-                      key={msg.id}
-                      message={msg}
-                      isOwn={msg.senderId === profile.id}
-                      isRead={isRead}
-                      chatAesKey={activeChatKey}
-                      cryptoService={engine.cryptoService}
-                      apiClient={engine.apiClient}
-                    />
-                  );
-                })}
-              </div>
+                return (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    currentUserId={profile.id}
+                    isOwn={msg.senderId === profile.id}
+                    canDelete={msg.senderId === profile.id || isGroupAdmin}
+                    isRead={isRead}
+                    chatAesKey={effectiveChatKey}
+                    cryptoService={engine.cryptoService}
+                    apiClient={engine.apiClient}
+                    onReply={(target) => {
+                      setEditTarget(null);
+                      setReplyTo(target);
+                    }}
+                    onEdit={(target) => {
+                      setReplyTo(null);
+                      setEditTarget(target);
+                    }}
+                    onDelete={engine.deleteMessage}
+                    onToggleReaction={engine.toggleReaction}
+                    onForward={setForwardData}
+                  />
+                );
+              })}
             </div>
 
             <MessageInput
               chatId={activeChat.id}
-              chatAesKey={activeChatKey}
+              chatAesKey={effectiveChatKey}
               isReadOnly={myMembership?.role === "READONLY"}
               cryptoService={engine.cryptoService}
               apiClient={engine.apiClient}
+              replyTo={replyTo}
+              onCancelReply={() => setReplyTo(null)}
+              editTarget={editTarget}
+              onCancelEdit={() => setEditTarget(null)}
               onSendEncrypted={engine.sendMessage}
+              onEditEncrypted={engine.editMessage}
               onTyping={engine.sendTyping}
             />
           </>
@@ -153,6 +208,22 @@ export const ChatApp: React.FC<ChatAppProps> = ({
           onChangeRole={engine.changeMemberRole}
           onRemoveMember={engine.removeGroupMember}
           onUploadGroupAvatar={engine.uploadGroupAvatar}
+        />
+      )}
+
+      {forwardData && (
+        <ForwardModal
+          chats={engine.chats}
+          currentUserId={profile.id}
+          forwardData={forwardData}
+          onClose={() => setForwardData(null)}
+          onConfirmForward={(targetChat, data, includeAuthor) =>
+            engine.forwardMessage(
+              targetChat,
+              { text: data.text, attachment: data.attachment },
+              includeAuthor ? data.originalAuthorName : undefined,
+            )
+          }
         />
       )}
     </div>

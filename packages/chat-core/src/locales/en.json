@@ -62,7 +62,13 @@
       "ru": "Русский",
       "en": "English"
     },
-    "saved": "Settings saved"
+    "saved": "Settings saved",
+    "fontSize": "Font size",
+    "fontSizes": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    }
   },
   "auth": {
     "welcomeTitle": "Enterprise Messenger",

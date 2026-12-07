@@ -27,6 +27,17 @@ export const ProfileSettingsPanel: React.FC<ProfileSettingsPanelProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [fontSize, setFontSize] = useState<string>(
+    () => localStorage.getItem("ec_font_size") || "14.5px",
+  );
+
+  const handleFontSizeChange = (size: string) => {
+    setFontSize(size);
+    localStorage.setItem("ec_font_size", size);
+    const appEl = document.querySelector(".ec-app") as HTMLElement | null;
+    if (appEl) appEl.style.setProperty("--ec-msg-font-size", size);
+  };
+
   useEffect(() => {
     setNameInput(profile.displayName);
   }, [profile.displayName]);
@@ -121,6 +132,26 @@ export const ProfileSettingsPanel: React.FC<ProfileSettingsPanelProps> = ({
         >
           <option value="ru">{t("settings.languages.ru")}</option>
           <option value="en">{t("settings.languages.en")}</option>
+        </select>
+      </div>
+      <div>
+        <div className="ec-label-sm">
+          {t("settings.fontSize", "Размер шрифта")}
+        </div>
+        <select
+          value={fontSize}
+          onChange={(e) => handleFontSizeChange(e.target.value)}
+          className="ec-input ec-input-sm"
+        >
+          <option value="13px">
+            {t("settings.fontSizes.small", "Мелкий (13px)")}
+          </option>
+          <option value="14.5px">
+            {t("settings.fontSizes.medium", "Обычный (14.5px)")}
+          </option>
+          <option value="16.5px">
+            {t("settings.fontSizes.large", "Крупный (16.5px)")}
+          </option>
         </select>
       </div>
     </div>

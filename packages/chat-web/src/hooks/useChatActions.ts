@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChatCryptoService } from "@chat/core";
 import { ChatApiClient } from "../services/api.client";
@@ -29,6 +29,13 @@ interface UseChatActionsParams {
   }) => void;
   emitTyping: (chatId: string, isTyping: boolean) => void;
   emitJoinAndRead: (chatId: string) => void;
+  emitEditMessage: (p: {
+    messageId: string;
+    ciphertext: string;
+    iv: string;
+  }) => void;
+  emitDeleteMessage: (messageId: string) => void;
+  emitToggleReaction: (messageId: string, emoji: string) => void;
 }
 
 export function useChatActions({
@@ -43,6 +50,9 @@ export function useChatActions({
   setActiveChatId,
   setMessages,
   emitSendMessage,
+  emitEditMessage,
+  emitDeleteMessage,
+  emitToggleReaction,
   emitTyping,
   emitJoinAndRead,
 }: UseChatActionsParams) {
@@ -58,9 +68,12 @@ export function useChatActions({
       .catch(console.error);
   }, [unlockedKeys, profile?.id, apiClient, setChats]);
 
-  // Загрузка истории и ключа выбранного чата (зависит только от activeChatId!)
+  const loadedChatIdRef = useRef<string | null>(null);
+
+  // Загрузка истории и ключа выбранного чата
   useEffect(() => {
     if (!activeChatId || !unlockedKeys || !profile) {
+      loadedChatIdRef.current = null;
       setActiveChatKey(null);
       setMessages([]);
       return;
@@ -68,6 +81,11 @@ export function useChatActions({
 
     const currentChat = chats.find((c) => c.id === activeChatId);
     if (!currentChat) return;
+
+    // Если этот чат уже загружен и ключ расшифрован — повторно не грузим при обновлении списка чатов
+    if (loadedChatIdRef.current === activeChatId && activeChatKey) {
+      return;
+    }
 
     let cancelled = false;
 
@@ -99,6 +117,7 @@ export function useChatActions({
         );
         if (cancelled) return;
 
+        loadedChatIdRef.current = currentChat!.id;
         setActiveChatKey(aesKey);
         setMessages(
           [...history].reverse().map((m) => ({ ...m, status: "sent" })),
@@ -118,8 +137,7 @@ export function useChatActions({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeChatId, unlockedKeys, profile?.id]);
+  }, [activeChatId, unlockedKeys, profile?.id, chats]);
 
   const sendMessage = useCallback(
     (payload: { ciphertext: string; iv: string }) => {
@@ -321,6 +339,82 @@ export function useChatActions({
     [apiClient, profile?.id, setChats, setActiveChatId],
   );
 
+  const editMessage = useCallback(
+    (messageId: string, payload: { ciphertext: string; iv: string }) => {
+      emitEditMessage({ messageId, ...payload });
+    },
+    [emitEditMessage],
+  );
+
+  const deleteMessage = useCallback(
+    (messageId: string) => {
+      emitDeleteMessage(messageId);
+    },
+    [emitDeleteMessage],
+  );
+
+  const toggleReaction = useCallback(
+    (messageId: string, emoji: string) => {
+      emitToggleReaction(messageId, emoji);
+    },
+    [emitToggleReaction],
+  );
+
+  const forwardMessage = useCallback(
+    async (
+      targetChat: ChatItem,
+      decryptedPayload: {
+        text?: string;
+        attachment?: any;
+      },
+      authorName?: string,
+    ) => {
+      if (!unlockedKeys || !profile) return;
+
+      let targetAesKey: CryptoKey;
+      if (targetChat.type === "PRIVATE") {
+        const peer = targetChat.members.find((m) => m.userId !== profile.id);
+        if (!peer?.user.publicKey) return;
+        targetAesKey = await cryptoService.derivePrivateChatKey(
+          unlockedKeys.ecdhPrivateKey,
+          peer.user.publicKey,
+        );
+      } else {
+        const myMember = targetChat.members.find(
+          (m) => m.userId === profile.id,
+        );
+        if (!myMember?.encryptedGroupKey) return;
+        targetAesKey = await cryptoService.decryptGroupKey(
+          myMember.encryptedGroupKey,
+          unlockedKeys.rsaPrivateKey,
+        );
+      }
+
+      const forwardJson = JSON.stringify({
+        text: decryptedPayload.text || "",
+        ...(decryptedPayload.attachment
+          ? { attachment: decryptedPayload.attachment }
+          : {}),
+        ...(authorName ? { forwardedFrom: { senderName: authorName } } : {}),
+      });
+
+      const { ciphertext, iv } = await cryptoService.encryptMessage(
+        forwardJson,
+        targetAesKey,
+      );
+
+      const clientMessageId = `temp_${Date.now()}_${Math.random()}`;
+      emitSendMessage({
+        chatId: targetChat.id,
+        clientMessageId,
+        ciphertext,
+        iv,
+      });
+      setActiveChatId(targetChat.id);
+    },
+    [unlockedKeys, profile, cryptoService, emitSendMessage, setActiveChatId],
+  );
+
   return {
     activeChatKey,
     sendMessage,
@@ -333,5 +427,9 @@ export function useChatActions({
     addGroupMember,
     changeMemberRole,
     removeGroupMember,
+    editMessage,
+    deleteMessage,
+    toggleReaction,
+    forwardMessage,
   };
 }
