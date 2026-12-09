@@ -1,6 +1,14 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Camera, LogOut, Trash2, UserPlus, X } from "lucide-react";
+import {
+  Camera,
+  Check,
+  ImageOff,
+  LogOut,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { type ChatItem, type SearchUserResult } from "../types/chat.types";
 import { ChatApiClient } from "../services/api.client";
 import { UserAvatar } from "./UserAvatar";
@@ -19,6 +27,11 @@ interface GroupSettingsModalProps {
   ) => Promise<void>;
   onRemoveMember: (chatId: string, targetUserId: string) => Promise<void>;
   onUploadGroupAvatar: (chatId: string, file: File) => Promise<void>;
+  onUpdateGroupInfo: (
+    chatId: string,
+    data: { title?: string; avatarUrl?: string | null },
+  ) => Promise<void>;
+  onDeleteGroup: (chatId: string) => Promise<void>;
 }
 
 export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
@@ -31,17 +44,23 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
   onChangeRole,
   onRemoveMember,
   onUploadGroupAvatar,
+  onUpdateGroupInfo,
+  onDeleteGroup,
 }) => {
   const { t } = useTranslation();
+  const [titleInput, setTitleInput] = useState(chat.title || "");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchUserResult[]>([]);
   const [busy, setBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    setTitleInput(chat.title || "");
+  }, [chat.title]);
+
   const myMember = chat.members.find((m) => m.userId === currentUserId);
   const isOwner = myMember?.role === "OWNER";
   const canManageMembers = isOwner || myMember?.role === "ADMIN";
-
   const handleGroupAvatarChange = async (
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
@@ -50,6 +69,28 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
     setBusy(true);
     try {
       await onUploadGroupAvatar(chat.id, file);
+    } finally {
+      setBusy(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleClearGroupAvatar = async () => {
+    setBusy(true);
+    try {
+      await onUpdateGroupInfo(chat.id, { avatarUrl: null });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveTitle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = titleInput.trim();
+    if (trimmed.length < 2 || trimmed === chat.title) return;
+    setBusy(true);
+    try {
+      await onUpdateGroupInfo(chat.id, { title: trimmed });
     } finally {
       setBusy(false);
     }
@@ -87,11 +128,30 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
     }
   };
 
+  const handleDeleteGroup = async () => {
+    if (
+      !window.confirm(
+        t(
+          "groupRoles.confirmDeleteGroup",
+          "Вы уверены, что хотите удалить эту группу для всех участников?",
+        ),
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await onDeleteGroup(chat.id);
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <div className="ec-modal-overlay">
-      <div className="ec-modal">
+    <div className="ec-modal-overlay" onClick={onClose}>
+      <div className="ec-modal" onClick={(e) => e.stopPropagation()}>
         <div className="ec-modal-header">
-          <div className="ec-row">
+          <div className="ec-row" style={{ flex: 1 }}>
             <div className="ec-avatar-cam-wrap">
               <UserAvatar
                 displayName={chat.title || "Group"}
@@ -120,7 +180,49 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
                 </>
               )}
             </div>
-            <strong>{chat.title}</strong>
+
+            {canManageMembers && chat.avatarUrl && (
+              <button
+                type="button"
+                disabled={busy}
+                title={t("settings.removeAvatar", "Удалить аватар")}
+                onClick={handleClearGroupAvatar}
+                className="ec-btn-icon ec-btn-icon-danger"
+              >
+                <ImageOff size={16} />
+              </button>
+            )}
+
+            {canManageMembers ? (
+              <form
+                className="ec-row"
+                style={{ flex: 1 }}
+                onSubmit={handleSaveTitle}
+              >
+                <input
+                  type="text"
+                  value={titleInput}
+                  disabled={busy}
+                  minLength={2}
+                  maxLength={80}
+                  onChange={(e) => setTitleInput(e.target.value)}
+                  className="ec-input ec-input-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={
+                    busy ||
+                    titleInput.trim().length < 2 ||
+                    titleInput.trim() === chat.title
+                  }
+                  className="ec-btn-primary"
+                >
+                  <Check size={14} />
+                </button>
+              </form>
+            ) : (
+              <strong>{chat.title}</strong>
+            )}
           </div>
 
           <button type="button" onClick={onClose} className="ec-btn-icon">
@@ -171,7 +273,10 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
 
             return (
               <div key={member.userId} className="ec-modal-row">
-                <div className="ec-row ec-truncate" style={{ flex: 1 }}>
+                <div
+                  className="ec-row"
+                  style={{ flex: 1, minWidth: 0, overflow: "hidden" }}
+                >
                   <UserAvatar
                     displayName={member.user.displayName}
                     avatarUrl={member.user.avatarUrl}
@@ -220,7 +325,17 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
           })}
         </div>
 
-        {!isOwner && (
+        {isOwner ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleDeleteGroup}
+            className="ec-btn-danger-full"
+          >
+            <Trash2 size={16} />
+            <span>{t("groupRoles.deleteGroup", "Удалить группу")}</span>
+          </button>
+        ) : (
           <button
             type="button"
             disabled={busy}

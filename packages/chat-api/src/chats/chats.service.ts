@@ -61,7 +61,7 @@ export class ChatsService {
       return existingChat;
     }
 
-    const created = this.prisma.chat.create({
+    const created = await this.prisma.chat.create({
       data: {
         type: ChatType.PRIVATE,
         members: {
@@ -108,7 +108,7 @@ export class ChatsService {
       );
     }
 
-    const created = this.prisma.chat.create({
+    const created = await this.prisma.chat.create({
       data: {
         type: ChatType.GROUP,
         title: dto.title,
@@ -136,10 +136,14 @@ export class ChatsService {
       },
     });
 
-    this.chatGateway.notifyUsersAboutChat(
-      dto.members.map((m) => m.userId),
-      { ...created, unreadCount: 0 },
-    );
+    const otherMemberIds = dto.members
+      .map((m) => m.userId)
+      .filter((id) => id !== creatorId);
+
+    this.chatGateway.notifyUsersAboutChat(otherMemberIds, {
+      ...created,
+      unreadCount: 0,
+    });
     return created;
   }
 
@@ -197,27 +201,104 @@ export class ChatsService {
     chatId: string,
     userId: string,
     cursor?: string,
-    limit = 50,
+    direction: 'older' | 'newer' | 'around_unread' = 'around_unread',
+    limit = 10,
   ) {
-    await this.assertMembership(chatId, userId);
+    const membership = await this.assertMembership(chatId, userId);
 
-    return this.prisma.message.findMany({
-      where: { chatId },
-      take: limit,
-      ...(cursor && {
-        skip: 1,
-        cursor: { id: cursor },
-      }),
-      orderBy: { createdAt: 'desc' },
-      include: {
-        sender: { select: { id: true, displayName: true, avatarUrl: true } },
-        reactions: {
-          include: {
-            user: { select: { id: true, displayName: true } },
-          },
+    const includeBlock = {
+      sender: { select: { id: true, displayName: true, avatarUrl: true } },
+      reactions: {
+        include: {
+          user: { select: { id: true, displayName: true } },
         },
       },
-    });
+    };
+
+    // 1. Первичное открытие чата: последние 10 прочитанных + первые 10 непрочитанных
+    if (direction === 'around_unread' && !cursor) {
+      const lastReadAt = membership.lastReadAt;
+
+      // Последние `limit` прочитанных (или своих) сообщений
+      const readMessagesDesc = await this.prisma.message.findMany({
+        where: {
+          chatId,
+          OR: [{ createdAt: { lte: lastReadAt } }, { senderId: userId }],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: limit + 1,
+        include: includeBlock,
+      });
+
+      const hasMoreOlder = readMessagesDesc.length > limit;
+      const readSlice = readMessagesDesc.slice(0, limit).reverse();
+
+      // Первые `limit` непрочитанных сообщений от собеседников
+      const unreadMessagesAsc = await this.prisma.message.findMany({
+        where: {
+          chatId,
+          senderId: { not: userId },
+          createdAt: { gt: lastReadAt },
+        },
+        orderBy: { createdAt: 'asc' },
+        take: limit + 1,
+        include: includeBlock,
+      });
+
+      const hasMoreNewer = unreadMessagesAsc.length > limit;
+      const unreadSlice = unreadMessagesAsc.slice(0, limit);
+      const firstUnreadId = unreadSlice.length > 0 ? unreadSlice[0].id : null;
+
+      return {
+        messages: [...readSlice, ...unreadSlice],
+        hasMoreOlder,
+        hasMoreNewer,
+        firstUnreadId,
+      };
+    }
+
+    // 2. Подгрузка старых сообщений при прокрутке ВВЕРХ
+    if (direction === 'older' && cursor) {
+      const olderDesc = await this.prisma.message.findMany({
+        where: { chatId },
+        skip: 1,
+        cursor: { id: cursor },
+        orderBy: { createdAt: 'desc' },
+        take: limit + 1,
+        include: includeBlock,
+      });
+
+      const hasMoreOlder = olderDesc.length > limit;
+      return {
+        messages: olderDesc.slice(0, limit).reverse(),
+        hasMoreOlder,
+      };
+    }
+
+    // 3. Подгрузка следующих непрочитанных сообщений при прокрутке ВНИЗ
+    if (direction === 'newer' && cursor) {
+      const newerAsc = await this.prisma.message.findMany({
+        where: { chatId },
+        skip: 1,
+        cursor: { id: cursor },
+        orderBy: { createdAt: 'asc' },
+        take: limit + 1,
+        include: includeBlock,
+      });
+
+      const hasMoreNewer = newerAsc.length > limit;
+      return {
+        messages: newerAsc.slice(0, limit),
+        hasMoreNewer,
+      };
+    }
+
+    return {
+      messages: [],
+      hasMoreOlder: false,
+      hasMoreNewer: false,
+      firstUnreadId: null,
+    };
   }
 
   // 5. Добавление участника в группу (доступно OWNER и ADMIN)
@@ -230,7 +311,7 @@ export class ChatsService {
       throw new ForbiddenException('Only OWNER or ADMIN can add members');
     }
 
-    const member = this.prisma.chatMember.create({
+    const member = await this.prisma.chatMember.create({
       data: {
         chatId,
         userId: dto.userId,
@@ -345,5 +426,30 @@ export class ChatsService {
         ...(data.avatarUrl !== undefined && { avatarUrl: data.avatarUrl }),
       },
     });
+  }
+
+  // Удаление группового чата (только OWNER)
+  async deleteGroupChat(chatId: string, actorId: string) {
+    const actor = await this.assertMembership(chatId, actorId);
+    if (actor.chat.type !== ChatType.GROUP) {
+      throw new BadRequestException('Only group chats can be deleted');
+    }
+    if (actor.role !== MemberRole.OWNER) {
+      throw new ForbiddenException('Only OWNER can delete group');
+    }
+
+    const members = await this.prisma.chatMember.findMany({
+      where: { chatId },
+      select: { userId: true },
+    });
+
+    await this.prisma.chat.delete({ where: { id: chatId } });
+
+    this.chatGateway.notifyUsersChatDeleted(
+      members.map((m) => m.userId),
+      chatId,
+    );
+
+    return { status: 'deleted', chatId };
   }
 }

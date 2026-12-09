@@ -23,6 +23,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   const [results, setResults] = useState<SearchUserResult[]>([]);
   const [selected, setSelected] = useState<SearchUserResult[]>([]);
   const [groupTitle, setGroupTitle] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const handleQueryChange = async (val: string) => {
     setQuery(val);
@@ -30,8 +31,14 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   };
 
   const handleCreate = async () => {
-    await onCreate(selected, groupTitle);
-    onClose();
+    if (submitting || selected.length === 0) return;
+    setSubmitting(true);
+    try {
+      await onCreate(selected, groupTitle);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -98,7 +105,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
           <button
             type="button"
             onClick={handleCreate}
-            disabled={selected.length === 0}
+            disabled={selected.length === 0 || submitting}
             className="ec-btn-primary"
           >
             {t("chats.send")}

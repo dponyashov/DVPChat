@@ -70,6 +70,7 @@ interface MessageBubbleProps {
   onDelete: (messageId: string) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
   onForward: (data: ForwardData) => void;
+  onPreviewImage?: (src: string, title?: string) => void;
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
@@ -86,6 +87,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onDelete,
   onToggleReaction,
   onForward,
+  onPreviewImage,
 }) => {
   const { t } = useTranslation();
   const [text, setText] = useState("");
@@ -256,9 +258,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
                 {decryptedImageUrl && (
                   <img
+                    style={{ cursor: "zoom-in" }}
                     src={decryptedImageUrl}
                     alt={attachment?.fileName}
                     className="ec-msg-image"
+                    onClick={() =>
+                      onPreviewImage?.(decryptedImageUrl, attachment?.fileName)
+                    }
                   />
                 )}
 
@@ -345,7 +351,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               >
                 <Forward size={14} />
               </button>
-              {isOwn && text && (
+              {isOwn && (text || attachment) && (
                 <button
                   type="button"
                   className="ec-msg-action-btn"
@@ -355,6 +361,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                       id: message.id,
                       currentText: text,
                       attachment: attachment || undefined,
+                      replyTo,
+                      forwardedFrom,
                     })
                   }
                 >
@@ -366,7 +374,18 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                   type="button"
                   className="ec-msg-action-btn danger"
                   title={t("messages.delete", "Удалить")}
-                  onClick={() => onDelete(message.id)}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        t(
+                          "messages.confirmDelete",
+                          "Вы действительно хотите удалить это сообщение?",
+                        ),
+                      )
+                    ) {
+                      onDelete(message.id);
+                    }
+                  }}
                 >
                   <Trash2 size={14} />
                 </button>

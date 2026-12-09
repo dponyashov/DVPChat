@@ -15,9 +15,9 @@ docker build -t dvpchat-api:${VERSION} -f packages/chat-api/Dockerfile ./package
 docker build -t dvpchat-gateway:${VERSION} -f packages/chat-web/Dockerfile .
 
 echo "=== 3. Проверка базовых инфраструктурных образов ==="
-docker pull postgres:17-alpine
-docker pull redis:7-alpine
-docker pull chrislusf/seaweedfs:latest
+# docker pull postgres:17-alpine
+# docker pull redis:7-alpine
+# docker pull chrislusf/seaweedfs:latest
 
 echo "=== 4. Упаковка образов в tar.gz ==="
 rm -rf "${RELEASE_DIR}"

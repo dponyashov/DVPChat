@@ -1,9 +1,10 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { ShieldCheck, Users } from "lucide-react";
+import { Bell, BellOff, ShieldCheck, Users } from "lucide-react";
 import { type ChatItem } from "../types/chat.types";
 import { ChatApiClient } from "../services/api.client";
 import { UserAvatar } from "./UserAvatar";
+import { isChatMuted, toggleChatMute } from "../services/notification.service";
 
 interface ChatHeaderProps {
   chat: ChatItem;
@@ -31,6 +32,12 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   const title =
     chat.type === "GROUP" ? chat.title || "Group" : peer?.displayName || "User";
   const avatarUrl = chat.type === "GROUP" ? chat.avatarUrl : peer?.avatarUrl;
+
+  const [muted, setMuted] = React.useState(() => isChatMuted(chat.id));
+
+  React.useEffect(() => {
+    setMuted(isChatMuted(chat.id));
+  }, [chat.id]);
 
   return (
     <div className="ec-chat-header">
@@ -86,6 +93,18 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             <span>{chat.members.length}</span>
           </button>
         )}
+        <button
+          type="button"
+          className="ec-btn-icon"
+          title={
+            muted
+              ? t("chats.unmute", "Включить уведомления")
+              : t("chats.mute", "Отключить уведомления")
+          }
+          onClick={() => setMuted(toggleChatMute(chat.id))}
+        >
+          {muted ? <BellOff size={16} color="#9ca3af" /> : <Bell size={16} />}
+        </button>
       </div>
     </div>
   );

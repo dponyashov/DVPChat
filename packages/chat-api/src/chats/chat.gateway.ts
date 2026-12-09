@@ -288,6 +288,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.server.to(`user:${userId}`).emit('chat:added', chat);
     }
   }
+
+  notifyUsersChatDeleted(userIds: string[], chatId: string) {
+    this.server.to(`chat:${chatId}`).emit('chat:deleted', { chatId });
+    for (const userId of userIds) {
+      this.server.to(`user:${userId}`).emit('chat:deleted', { chatId });
+    }
+  }
+
   @UseGuards(WsAuthGuard)
   @SubscribeMessage('message:edit')
   async handleEditMessage(

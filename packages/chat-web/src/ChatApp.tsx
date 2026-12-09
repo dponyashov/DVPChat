@@ -8,6 +8,7 @@ import { ChatHeader } from "./components/ChatHeader";
 import { NewChatModal } from "./components/NewChatModal";
 import { GroupSettingsModal } from "./components/GroupSettingsModal";
 import { ForwardModal } from "./components/ForwardModal";
+import { ImageLightboxHost } from "./components/ImageLightboxModal";
 import { MessageBubble, type ForwardData } from "./components/MessageBubble";
 import {
   MessageInput,
@@ -36,6 +37,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({
 
   const appRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const firstUnreadRef = useRef<HTMLDivElement>(null);
+  const scrolledToUnreadChatRef = useRef<string | null>(null);
   const lastValidChatKeyRef = useRef<{
     chatId: string;
     key: CryptoKey;
@@ -48,18 +51,50 @@ export const ChatApp: React.FC<ChatAppProps> = ({
     }
   }, [engine.unlockedKeys]);
 
-  // Сбрасываем режим ответа/редактирования при смене беседы
+  // Сбрасываем состояния при смене чата
   useEffect(() => {
     setReplyTo(null);
     setEditTarget(null);
-    const el = messagesContainerRef.current;
-    if (el) el.scrollTop = 0;
+    scrolledToUnreadChatRef.current = null;
   }, [engine.activeChat?.id]);
 
+  // При открытии чата переходим на первое непрочитанное (если есть) или в самый низ
   useEffect(() => {
+    const chatId = engine.activeChat?.id;
     const el = messagesContainerRef.current;
-    if (el) el.scrollTop = 0;
-  }, [engine.messages.length]);
+    if (!chatId || !el || engine.messages.length === 0) return;
+
+    if (scrolledToUnreadChatRef.current !== chatId) {
+      scrolledToUnreadChatRef.current = chatId;
+      if (engine.firstUnreadId && firstUnreadRef.current) {
+        requestAnimationFrame(() => {
+          firstUnreadRef.current?.scrollIntoView({
+            behavior: "auto",
+            block: "center",
+          });
+        });
+      } else {
+        el.scrollTop = 0;
+      }
+    }
+  }, [engine.activeChat?.id, engine.messages.length, engine.firstUnreadId]);
+
+  const handleMessagesScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+
+    // В column-reverse scrollTop = 0 в самом низу, и уходит в минус при прокрутке вверх
+    const scrolledFromBottom = Math.abs(el.scrollTop);
+    const distanceToTop =
+      el.scrollHeight - el.clientHeight - scrolledFromBottom;
+
+    if (distanceToTop < 80 && engine.hasMoreOlder) {
+      engine.loadOlderMessages();
+    }
+    if (scrolledFromBottom < 80 && engine.hasMoreNewer) {
+      engine.loadNewerMessages();
+    }
+  };
   if (engine.loading && !engine.profile) {
     return <div className="ec-loading">{t("common.loading")}</div>;
   }
@@ -115,6 +150,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({
         onOpenNewChat={() => setShowNewChat(true)}
         onUpdateProfile={engine.updateProfile}
         onUploadAvatar={engine.uploadAvatar}
+        onClearAvatar={engine.clearAvatar}
         onLockChat={engine.lockChat}
         onLogout={onLogout}
       />
@@ -131,7 +167,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({
               onOpenGroupSettings={() => setShowGroupSettings(true)}
             />
 
-            <div className="ec-messages-area" ref={messagesContainerRef}>
+            <div
+              className="ec-messages-area"
+              ref={messagesContainerRef}
+              onScroll={handleMessagesScroll}
+            >
               {[...engine.messages].reverse().map((msg) => {
                 const msgTime = new Date(msg.createdAt).getTime();
                 const isRead = activeChat.members.some(
@@ -140,30 +180,42 @@ export const ChatApp: React.FC<ChatAppProps> = ({
                     m.lastReadAt &&
                     new Date(m.lastReadAt).getTime() >= msgTime,
                 );
+                const isFirstUnread = msg.id === engine.firstUnreadId;
 
                 return (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg}
-                    currentUserId={profile.id}
-                    isOwn={msg.senderId === profile.id}
-                    canDelete={msg.senderId === profile.id || isGroupAdmin}
-                    isRead={isRead}
-                    chatAesKey={effectiveChatKey}
-                    cryptoService={engine.cryptoService}
-                    apiClient={engine.apiClient}
-                    onReply={(target) => {
-                      setEditTarget(null);
-                      setReplyTo(target);
-                    }}
-                    onEdit={(target) => {
-                      setReplyTo(null);
-                      setEditTarget(target);
-                    }}
-                    onDelete={engine.deleteMessage}
-                    onToggleReaction={engine.toggleReaction}
-                    onForward={setForwardData}
-                  />
+                  <React.Fragment key={msg.id}>
+                    <MessageBubble
+                      message={msg}
+                      currentUserId={profile.id}
+                      isOwn={msg.senderId === profile.id}
+                      canDelete={msg.senderId === profile.id || isGroupAdmin}
+                      isRead={isRead}
+                      chatAesKey={effectiveChatKey}
+                      cryptoService={engine.cryptoService}
+                      apiClient={engine.apiClient}
+                      onReply={(target) => {
+                        setEditTarget(null);
+                        setReplyTo(target);
+                      }}
+                      onEdit={(target) => {
+                        setReplyTo(null);
+                        setEditTarget(target);
+                      }}
+                      onDelete={engine.deleteMessage}
+                      onToggleReaction={engine.toggleReaction}
+                      onForward={setForwardData}
+                    />
+                    {isFirstUnread && (
+                      <div ref={firstUnreadRef} className="ec-unread-divider">
+                        <span>
+                          {t(
+                            "messages.unreadDivider",
+                            "Непрочитанные сообщения",
+                          )}
+                        </span>
+                      </div>
+                    )}
+                  </React.Fragment>
                 );
               })}
             </div>
@@ -208,6 +260,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({
           onChangeRole={engine.changeMemberRole}
           onRemoveMember={engine.removeGroupMember}
           onUploadGroupAvatar={engine.uploadGroupAvatar}
+          onUpdateGroupInfo={engine.updateGroupInfo}
+          onDeleteGroup={engine.deleteGroup}
         />
       )}
 
@@ -226,6 +280,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({
           }
         />
       )}
+
+      <ImageLightboxHost />
     </div>
   );
 };

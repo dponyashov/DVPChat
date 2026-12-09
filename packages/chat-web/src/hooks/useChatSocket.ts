@@ -6,6 +6,10 @@ import {
   type RawMessage,
 } from "../components/MessageBubble";
 import { type ChatItem } from "../types/chat.types";
+import {
+  isChatMuted,
+  showBrowserNotification,
+} from "../services/notification.service";
 
 interface UseChatSocketParams {
   apiUrl: string;
@@ -15,6 +19,7 @@ interface UseChatSocketParams {
   activeChatId: string | null;
   setChats: React.Dispatch<React.SetStateAction<ChatItem[]>>;
   setMessages: React.Dispatch<React.SetStateAction<RawMessage[]>>;
+  onChatDeleted?: (chatId: string) => void;
 }
 
 export function useChatSocket({
@@ -25,6 +30,7 @@ export function useChatSocket({
   activeChatId,
   setChats,
   setMessages,
+  onChatDeleted,
 }: UseChatSocketParams) {
   const [typingUser, setTypingUser] = useState<string | null>(null);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
@@ -35,6 +41,11 @@ export function useChatSocket({
   const profileIdRef = useRef<string | undefined>(profileId);
   const getAccessTokenRef = useRef<TokenProvider>(getAccessToken);
   const processedMsgIdsRef = useRef<Set<string>>(new Set());
+
+  const onChatDeletedRef = useRef(onChatDeleted);
+  useEffect(() => {
+    onChatDeletedRef.current = onChatDeleted;
+  }, [onChatDeleted]);
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
@@ -77,9 +88,22 @@ export function useChatSocket({
     );
 
     socket.on("chat:added", (newChat: ChatItem) => {
-      setChats((prev) =>
-        prev.some((c) => c.id === newChat.id) ? prev : [newChat, ...prev],
-      );
+      if (!newChat?.id) return;
+
+      setChats((prev) => {
+        // Если чат уже есть в списке (например, у его создателя) — не дублируем и не шлём уведомление
+        if (prev.some((c) => c.id === newChat.id)) {
+          return prev;
+        }
+        if (!isChatMuted(newChat.id)) {
+          showBrowserNotification(
+            "Новая беседа",
+            newChat.title || "Вас добавили в чат",
+          );
+        }
+        return [newChat, ...prev];
+      });
+
       socket.emit("chat:join", { chatId: newChat.id });
     });
 
@@ -91,6 +115,17 @@ export function useChatSocket({
 
         const currentChatId = activeChatIdRef.current;
         const myId = profileIdRef.current;
+
+        if (
+          msg.senderId !== myId &&
+          !isChatMuted(msg.chatId) &&
+          (msg.chatId !== currentChatId || document.hidden)
+        ) {
+          showBrowserNotification(
+            msg.sender.displayName,
+            "Новое зашифрованное сообщение",
+          );
+        }
 
         if (msg.chatId !== currentChatId) {
           if (msg.senderId !== myId) {
@@ -207,6 +242,15 @@ export function useChatSocket({
         );
       },
     );
+
+    socket.on("chat:deleted", (data: { chatId: string }) => {
+      if (!data?.chatId) return;
+      setChats((prev) => prev.filter((c) => c.id !== data.chatId));
+      if (activeChatIdRef.current === data.chatId) {
+        setMessages([]);
+        onChatDeletedRef.current?.(data.chatId);
+      }
+    });
 
     socketRef.current = socket;
 

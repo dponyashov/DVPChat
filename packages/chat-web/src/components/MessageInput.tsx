@@ -33,6 +33,8 @@ export interface EditTarget {
   id: string;
   currentText: string;
   attachment?: any;
+  replyTo?: ReplyTarget | null;
+  forwardedFrom?: { senderName: string } | null;
 }
 
 interface MessageInputProps {
@@ -119,6 +121,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       const payloadJson = JSON.stringify({
         text: trimmed,
         ...(editTarget.attachment ? { attachment: editTarget.attachment } : {}),
+        ...(editTarget.replyTo ? { replyTo: editTarget.replyTo } : {}),
+        ...(editTarget.forwardedFrom
+          ? { forwardedFrom: editTarget.forwardedFrom }
+          : {}),
       });
       const { ciphertext, iv } = await cryptoService.encryptMessage(
         payloadJson,

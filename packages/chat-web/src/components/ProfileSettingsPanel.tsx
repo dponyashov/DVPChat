@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check } from "lucide-react";
+import { Check, Trash2 } from "lucide-react";
 import { type UserProfile } from "../types/chat.types";
 import { ChatApiClient } from "../services/api.client";
 import { UserAvatar } from "./UserAvatar";
@@ -13,6 +13,7 @@ interface ProfileSettingsPanelProps {
     language?: string;
   }) => Promise<void>;
   onUploadAvatar: (file: File) => Promise<void>;
+  onClearAvatar: () => Promise<void>;
 }
 
 export const ProfileSettingsPanel: React.FC<ProfileSettingsPanelProps> = ({
@@ -20,6 +21,7 @@ export const ProfileSettingsPanel: React.FC<ProfileSettingsPanelProps> = ({
   apiClient,
   onUpdateProfile,
   onUploadAvatar,
+  onClearAvatar,
 }) => {
   const { t } = useTranslation();
   const [nameInput, setNameInput] = useState(profile.displayName);
@@ -92,6 +94,24 @@ export const ProfileSettingsPanel: React.FC<ProfileSettingsPanelProps> = ({
         >
           {t("settings.changeAvatar")}
         </button>
+        {profile.avatarUrl && (
+          <button
+            type="button"
+            disabled={saving}
+            title={t("settings.removeAvatar", "Удалить аватар")}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await onClearAvatar();
+              } finally {
+                setSaving(false);
+              }
+            }}
+            className="ec-btn-icon ec-btn-icon-danger"
+          >
+            <Trash2 size={16} />
+          </button>
+        )}
       </div>
 
       <form onSubmit={handleSaveName}>

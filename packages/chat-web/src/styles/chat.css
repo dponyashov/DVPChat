@@ -735,3 +735,17 @@
   border: 1px solid #e5e7eb;
   border-radius: 8px;
 }
+
+css .ec-unread-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 12px 0;
+  padding: 4px 12px;
+  background: #eff6ff;
+  color: #2563eb;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  align-self: center;
+}

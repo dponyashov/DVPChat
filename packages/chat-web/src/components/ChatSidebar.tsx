@@ -18,9 +18,10 @@ interface ChatSidebarProps {
     displayName?: string;
     language?: string;
   }) => Promise<void>;
-  onUploadAvatar: (file: File) => Promise<void>;
   onLockChat: () => void;
   onLogout?: () => void;
+  onUploadAvatar: (file: File) => Promise<void>;
+  onClearAvatar: () => Promise<void>;
 }
 
 export const ChatSidebar: React.FC<ChatSidebarProps> = ({
@@ -35,6 +36,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onUploadAvatar,
   onLockChat,
   onLogout,
+  onClearAvatar,
 }) => {
   const { t } = useTranslation();
   const [showSettings, setShowSettings] = useState(false);
@@ -94,6 +96,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
           apiClient={apiClient}
           onUpdateProfile={onUpdateProfile}
           onUploadAvatar={onUploadAvatar}
+          onClearAvatar={onClearAvatar}
         />
       )}
 

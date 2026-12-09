@@ -47,6 +47,11 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     activeChatId,
     setChats,
     setMessages,
+    onChatDeleted: (deletedChatId) => {
+      if (activeChatId === deletedChatId) {
+        setActiveChatId(null);
+      }
+    },
   });
 
   const actions = useChatActions({
@@ -59,6 +64,7 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     setChats,
     activeChatId,
     setActiveChatId,
+    messages,
     setMessages,
     emitSendMessage: socket.emitSendMessage,
     emitEditMessage: socket.emitEditMessage,

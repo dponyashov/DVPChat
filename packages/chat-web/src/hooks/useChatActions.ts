@@ -10,6 +10,13 @@ import {
   type UserProfile,
 } from "../types/chat.types";
 
+interface MessagesPageResponse {
+  messages: RawMessage[];
+  hasMoreOlder?: boolean;
+  hasMoreNewer?: boolean;
+  firstUnreadId?: string | null;
+}
+
 interface UseChatActionsParams {
   apiClient: ChatApiClient;
   cryptoService: ChatCryptoService;
@@ -20,6 +27,7 @@ interface UseChatActionsParams {
   setChats: React.Dispatch<React.SetStateAction<ChatItem[]>>;
   activeChatId: string | null;
   setActiveChatId: React.Dispatch<React.SetStateAction<string | null>>;
+  messages: RawMessage[];
   setMessages: React.Dispatch<React.SetStateAction<RawMessage[]>>;
   emitSendMessage: (p: {
     chatId: string;
@@ -27,8 +35,6 @@ interface UseChatActionsParams {
     ciphertext: string;
     iv: string;
   }) => void;
-  emitTyping: (chatId: string, isTyping: boolean) => void;
-  emitJoinAndRead: (chatId: string) => void;
   emitEditMessage: (p: {
     messageId: string;
     ciphertext: string;
@@ -36,6 +42,8 @@ interface UseChatActionsParams {
   }) => void;
   emitDeleteMessage: (messageId: string) => void;
   emitToggleReaction: (messageId: string, emoji: string) => void;
+  emitTyping: (chatId: string, isTyping: boolean) => void;
+  emitJoinAndRead: (chatId: string, skipRead?: boolean) => void;
 }
 
 export function useChatActions({
@@ -48,6 +56,7 @@ export function useChatActions({
   setChats,
   activeChatId,
   setActiveChatId,
+  messages,
   setMessages,
   emitSendMessage,
   emitEditMessage,
@@ -58,8 +67,14 @@ export function useChatActions({
 }: UseChatActionsParams) {
   const { i18n } = useTranslation();
   const [activeChatKey, setActiveChatKey] = useState<CryptoKey | null>(null);
+  const [hasMoreOlder, setHasMoreOlder] = useState(false);
+  const [hasMoreNewer, setHasMoreNewer] = useState(false);
+  const [firstUnreadId, setFirstUnreadId] = useState<string | null>(null);
+  const [loadingPage, setLoadingPage] = useState(false);
 
-  // Загрузка списка чатов при входе
+  const loadedChatIdRef = useRef<string | null>(null);
+
+  // Загрузка списка бесед при входе
   useEffect(() => {
     if (!unlockedKeys || !profile) return;
     apiClient
@@ -68,28 +83,28 @@ export function useChatActions({
       .catch(console.error);
   }, [unlockedKeys, profile?.id, apiClient, setChats]);
 
-  const loadedChatIdRef = useRef<string | null>(null);
-
-  // Загрузка истории и ключа выбранного чата
+  // Первичное открытие чата: 10 прочитанных + 10 непрочитанных
   useEffect(() => {
     if (!activeChatId || !unlockedKeys || !profile) {
       loadedChatIdRef.current = null;
       setActiveChatKey(null);
       setMessages([]);
+      setHasMoreOlder(false);
+      setHasMoreNewer(false);
+      setFirstUnreadId(null);
       return;
     }
 
     const currentChat = chats.find((c) => c.id === activeChatId);
     if (!currentChat) return;
 
-    // Если этот чат уже загружен и ключ расшифрован — повторно не грузим при обновлении списка чатов
     if (loadedChatIdRef.current === activeChatId && activeChatKey) {
       return;
     }
 
     let cancelled = false;
 
-    async function loadChatData() {
+    async function loadInitialWindow() {
       try {
         let aesKey: CryptoKey;
         if (currentChat!.type === "PRIVATE") {
@@ -112,37 +127,128 @@ export function useChatActions({
           );
         }
 
-        const history = await apiClient.request<RawMessage[]>(
-          `/api/chats/${currentChat!.id}/messages`,
+        const page = await apiClient.request<MessagesPageResponse>(
+          `/api/chats/${currentChat!.id}/messages?direction=around_unread&limit=10`,
         );
         if (cancelled) return;
 
         loadedChatIdRef.current = currentChat!.id;
         setActiveChatKey(aesKey);
-        setMessages(
-          [...history].reverse().map((m) => ({ ...m, status: "sent" })),
-        );
-        setChats((prev) =>
-          prev.map((c) =>
-            c.id === currentChat!.id ? { ...c, unreadCount: 0 } : c,
-          ),
-        );
-        emitJoinAndRead(currentChat!.id);
+        setMessages(page.messages.map((m) => ({ ...m, status: "sent" })));
+        setHasMoreOlder(Boolean(page.hasMoreOlder));
+        setHasMoreNewer(Boolean(page.hasMoreNewer));
+        setFirstUnreadId(page.firstUnreadId || null);
+
+        // Если все непрочитанные поместились в окно — сразу отмечаем чат прочитанным
+        if (!page.hasMoreNewer) {
+          setChats((prev) =>
+            prev.map((c) =>
+              c.id === currentChat!.id ? { ...c, unreadCount: 0 } : c,
+            ),
+          );
+          emitJoinAndRead(currentChat!.id, false);
+        } else {
+          emitJoinAndRead(currentChat!.id, true);
+        }
       } catch (err) {
         console.error("Failed to open chat:", err);
       }
     }
 
-    loadChatData();
+    loadInitialWindow();
     return () => {
       cancelled = true;
     };
   }, [activeChatId, unlockedKeys, profile?.id, chats]);
 
+  // Догрузка старых сообщений при прокрутке вверх
+  const loadOlderMessages = useCallback(async () => {
+    if (
+      !activeChatId ||
+      !hasMoreOlder ||
+      loadingPage ||
+      messages.length === 0
+    ) {
+      return;
+    }
+    const oldestId = messages[0].id;
+    setLoadingPage(true);
+    try {
+      const page = await apiClient.request<MessagesPageResponse>(
+        `/api/chats/${activeChatId}/messages?direction=older&cursor=${oldestId}&limit=10`,
+      );
+      setHasMoreOlder(Boolean(page.hasMoreOlder));
+      if (page.messages.length > 0) {
+        setMessages((prev) => [
+          ...page.messages.map((m) => ({ ...m, status: "sent" as const })),
+          ...prev,
+        ]);
+      }
+    } finally {
+      setLoadingPage(false);
+    }
+  }, [
+    activeChatId,
+    hasMoreOlder,
+    loadingPage,
+    messages,
+    apiClient,
+    setMessages,
+  ]);
+
+  // Догрузка новых непрочитанных сообщений при прокрутке вниз
+  const loadNewerMessages = useCallback(async () => {
+    if (
+      !activeChatId ||
+      !hasMoreNewer ||
+      loadingPage ||
+      messages.length === 0
+    ) {
+      return;
+    }
+    const newestId = messages[messages.length - 1].id;
+    setLoadingPage(true);
+    try {
+      const page = await apiClient.request<MessagesPageResponse>(
+        `/api/chats/${activeChatId}/messages?direction=newer&cursor=${newestId}&limit=10`,
+      );
+      const stillHasNewer = Boolean(page.hasMoreNewer);
+      setHasMoreNewer(stillHasNewer);
+
+      if (page.messages.length > 0) {
+        setMessages((prev) => [
+          ...prev,
+          ...page.messages.map((m) => ({ ...m, status: "sent" as const })),
+        ]);
+      }
+
+      if (!stillHasNewer) {
+        setChats((prev) =>
+          prev.map((c) =>
+            c.id === activeChatId ? { ...c, unreadCount: 0 } : c,
+          ),
+        );
+        emitJoinAndRead(activeChatId, false);
+      }
+    } finally {
+      setLoadingPage(false);
+    }
+  }, [
+    activeChatId,
+    hasMoreNewer,
+    loadingPage,
+    messages,
+    apiClient,
+    setMessages,
+    setChats,
+    emitJoinAndRead,
+  ]);
+
   const sendMessage = useCallback(
     (payload: { ciphertext: string; iv: string }) => {
       if (!activeChatId || !profile) return;
       const clientMessageId = `temp_${Date.now()}_${Math.random()}`;
+      setFirstUnreadId(null);
 
       const optimisticMsg: RawMessage = {
         id: clientMessageId,
@@ -163,6 +269,79 @@ export function useChatActions({
       emitSendMessage({ chatId: activeChatId, clientMessageId, ...payload });
     },
     [activeChatId, profile, setMessages, emitSendMessage],
+  );
+
+  const editMessage = useCallback(
+    (messageId: string, payload: { ciphertext: string; iv: string }) => {
+      emitEditMessage({ messageId, ...payload });
+    },
+    [emitEditMessage],
+  );
+
+  const deleteMessage = useCallback(
+    (messageId: string) => {
+      emitDeleteMessage(messageId);
+    },
+    [emitDeleteMessage],
+  );
+
+  const toggleReaction = useCallback(
+    (messageId: string, emoji: string) => {
+      emitToggleReaction(messageId, emoji);
+    },
+    [emitToggleReaction],
+  );
+
+  const forwardMessage = useCallback(
+    async (
+      targetChat: ChatItem,
+      decryptedPayload: { text?: string; attachment?: any },
+      authorName?: string,
+    ) => {
+      if (!unlockedKeys || !profile) return;
+
+      let targetAesKey: CryptoKey;
+      if (targetChat.type === "PRIVATE") {
+        const peer = targetChat.members.find((m) => m.userId !== profile.id);
+        if (!peer?.user.publicKey) return;
+        targetAesKey = await cryptoService.derivePrivateChatKey(
+          unlockedKeys.ecdhPrivateKey,
+          peer.user.publicKey,
+        );
+      } else {
+        const myMember = targetChat.members.find(
+          (m) => m.userId === profile.id,
+        );
+        if (!myMember?.encryptedGroupKey) return;
+        targetAesKey = await cryptoService.decryptGroupKey(
+          myMember.encryptedGroupKey,
+          unlockedKeys.rsaPrivateKey,
+        );
+      }
+
+      const forwardJson = JSON.stringify({
+        text: decryptedPayload.text || "",
+        ...(decryptedPayload.attachment
+          ? { attachment: decryptedPayload.attachment }
+          : {}),
+        ...(authorName ? { forwardedFrom: { senderName: authorName } } : {}),
+      });
+
+      const { ciphertext, iv } = await cryptoService.encryptMessage(
+        forwardJson,
+        targetAesKey,
+      );
+
+      const clientMessageId = `temp_${Date.now()}_${Math.random()}`;
+      emitSendMessage({
+        chatId: targetChat.id,
+        clientMessageId,
+        ciphertext,
+        iv,
+      });
+      setActiveChatId(targetChat.id);
+    },
+    [unlockedKeys, profile, cryptoService, emitSendMessage, setActiveChatId],
   );
 
   const sendTyping = useCallback(
@@ -218,6 +397,17 @@ export function useChatActions({
     [apiClient, setProfile],
   );
 
+  const clearAvatar = useCallback(async () => {
+    const updated = await apiClient.request<UserProfile>(
+      "/api/users/me/settings",
+      {
+        method: "PATCH",
+        body: JSON.stringify({ avatarUrl: null }),
+      },
+    );
+    setProfile(updated);
+  }, [apiClient, setProfile]);
+
   const uploadGroupAvatar = useCallback(
     async (chatId: string, file: File) => {
       const objectKey = await apiClient.uploadAvatar(file);
@@ -227,6 +417,32 @@ export function useChatActions({
       });
       setChats((prev) =>
         prev.map((c) => (c.id === chatId ? { ...c, avatarUrl: objectKey } : c)),
+      );
+    },
+    [apiClient, setChats],
+  );
+
+  const updateGroupInfo = useCallback(
+    async (
+      chatId: string,
+      data: { title?: string; avatarUrl?: string | null },
+    ) => {
+      await apiClient.request(`/api/chats/${chatId}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      });
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === chatId
+            ? {
+                ...c,
+                ...(data.title !== undefined ? { title: data.title } : {}),
+                ...(data.avatarUrl !== undefined
+                  ? { avatarUrl: data.avatarUrl }
+                  : {}),
+              }
+            : c,
+        ),
       );
     },
     [apiClient, setChats],
@@ -280,7 +496,9 @@ export function useChatActions({
             members: membersPayload,
           }),
         });
-        setChats((prev) => [chat, ...prev]);
+        setChats((prev) =>
+          prev.some((c) => c.id === chat.id) ? prev : [chat, ...prev],
+        );
         setActiveChatId(chat.id);
       }
     },
@@ -339,97 +557,42 @@ export function useChatActions({
     [apiClient, profile?.id, setChats, setActiveChatId],
   );
 
-  const editMessage = useCallback(
-    (messageId: string, payload: { ciphertext: string; iv: string }) => {
-      emitEditMessage({ messageId, ...payload });
-    },
-    [emitEditMessage],
-  );
-
-  const deleteMessage = useCallback(
-    (messageId: string) => {
-      emitDeleteMessage(messageId);
-    },
-    [emitDeleteMessage],
-  );
-
-  const toggleReaction = useCallback(
-    (messageId: string, emoji: string) => {
-      emitToggleReaction(messageId, emoji);
-    },
-    [emitToggleReaction],
-  );
-
-  const forwardMessage = useCallback(
-    async (
-      targetChat: ChatItem,
-      decryptedPayload: {
-        text?: string;
-        attachment?: any;
-      },
-      authorName?: string,
-    ) => {
-      if (!unlockedKeys || !profile) return;
-
-      let targetAesKey: CryptoKey;
-      if (targetChat.type === "PRIVATE") {
-        const peer = targetChat.members.find((m) => m.userId !== profile.id);
-        if (!peer?.user.publicKey) return;
-        targetAesKey = await cryptoService.derivePrivateChatKey(
-          unlockedKeys.ecdhPrivateKey,
-          peer.user.publicKey,
-        );
-      } else {
-        const myMember = targetChat.members.find(
-          (m) => m.userId === profile.id,
-        );
-        if (!myMember?.encryptedGroupKey) return;
-        targetAesKey = await cryptoService.decryptGroupKey(
-          myMember.encryptedGroupKey,
-          unlockedKeys.rsaPrivateKey,
-        );
+  const deleteGroup = useCallback(
+    async (chatId: string) => {
+      await apiClient.request(`/api/chats/${chatId}`, {
+        method: "DELETE",
+      });
+      setChats((prev) => prev.filter((c) => c.id !== chatId));
+      if (activeChatId === chatId) {
+        setActiveChatId(null);
       }
-
-      const forwardJson = JSON.stringify({
-        text: decryptedPayload.text || "",
-        ...(decryptedPayload.attachment
-          ? { attachment: decryptedPayload.attachment }
-          : {}),
-        ...(authorName ? { forwardedFrom: { senderName: authorName } } : {}),
-      });
-
-      const { ciphertext, iv } = await cryptoService.encryptMessage(
-        forwardJson,
-        targetAesKey,
-      );
-
-      const clientMessageId = `temp_${Date.now()}_${Math.random()}`;
-      emitSendMessage({
-        chatId: targetChat.id,
-        clientMessageId,
-        ciphertext,
-        iv,
-      });
-      setActiveChatId(targetChat.id);
     },
-    [unlockedKeys, profile, cryptoService, emitSendMessage, setActiveChatId],
+    [apiClient, activeChatId, setChats, setActiveChatId],
   );
 
   return {
     activeChatKey,
+    hasMoreOlder,
+    hasMoreNewer,
+    firstUnreadId,
+    loadOlderMessages,
+    loadNewerMessages,
     sendMessage,
+    editMessage,
+    deleteMessage,
+    toggleReaction,
+    forwardMessage,
     sendTyping,
     updateProfile,
     uploadAvatar,
+    clearAvatar,
     uploadGroupAvatar,
+    updateGroupInfo,
     searchUsers,
     createChat,
     addGroupMember,
     changeMemberRole,
     removeGroupMember,
-    editMessage,
-    deleteMessage,
-    toggleReaction,
-    forwardMessage,
+    deleteGroup,
   };
 }

@@ -1,4 +1,4 @@
-# Project Context: DVPChat (Enterprise E2EE Messenger)
+# Project Context: DVPChat (Enterprise E2EE Messenger, v1.0.0)
 
 ## 1. Общее описание
 
@@ -15,14 +15,14 @@
 DVPChat/
 ├── AI_CONTEXT.md                  # Актуальный контекст проекта для AI-ассистента
 ├── prisma-migration.md            # Пошаговый регламент создания и накатки миграций БД при обновлениях
-├── build-release.sh               # Скрипт сборки и упаковки релизных Docker-образов в tar.gz
+├── build-release.sh               # Скрипт сборки и упаковки релизных Docker-образов в tar.gz (v1.0.0)
 ├── docker-compose.dev.yml         # Dev-инфраструктура (PostgreSQL 17, Redis 7, SeaweedFS, Keycloak, Nginx, mobile-android-builder)
 ├── docker-compose.embedded.yml    # Production-стек для закрытого сервера (без Keycloak, только готовые image:)
 ├── docker-compose.standalone.yml  # Production-стек для публичного сервера (Keycloak + Nginx HTTPS + Certbot)
 ├── .env / .env.example            # Переменные окружения для dev/standalone
 ├── .env.embedded.example          # Шаблон переменных окружения для изолированного сервера (Embedded)
 ├── nginx/
-│   ├── nginx.conf                 # Reverse-proxy для dev
+│   ├── nginx.conf                 # Reverse-proxy для dev (включая /auth/, CORS для S3 и Cache-Control: no-store)
 │   ├── nginx.embedded.conf        # Reverse-proxy для embedded-образа (без /auth/, pid в /tmp)
 │   └── nginx.standalone.conf      # Reverse-proxy для standalone-образа (HTTPS 443 + HTTP 80 Certbot + /auth/)
 └── packages/
@@ -46,7 +46,7 @@ DVPChat/
     - `POST /api/auth/refresh` (`{ refreshToken }`): обновление `accessToken`.
   - `MultiOAuthService` принимает токены Keycloak с обоими `iss`: публичным (`KEYCLOAK_ISSUER`) и внутренним (`http://keycloak:8080/auth/realms/chat`).
 - **`EXTERNAL`** (Embedded-режим внутри главного приложения ERP на `10.14.24.51:5555`):
-  - Виджет монтируется через `window.EnterpriseChat.mount(container, { apiUrl, getAccessToken })`.
+  - Виджет монтируется через `window.EnterpriseChat.mount(container, { apiUrl, getAccessToken })` с параметром сброса кэша `?v=${WIDGET_CACHE_BUSTER}`.
   - В родительском компоненте ERP (`ChatPage.tsx` / `CorporateChat.tsx`) токен из Redux передаётся через `tokenRef` + `useCallback`, а рендер виджета откладывается до появления `accessToken` (`if (!accessToken) return ...`).
   - Токен главного приложения проверяется в `MultiOAuthService` по `HS256` (`EXTERNAL_OAUTH_SECRET`, `EXTERNAL_OAUTH_SECRET_BASE64=true` для Base64-секретов Spring Boot).
 
@@ -60,27 +60,26 @@ DVPChat/
   - При старте контейнера автоматически выполняется `./node_modules/.bin/prisma migrate deploy && node dist/main`.
 - Модели: `User`, `Chat`, `ChatMember`, `Message` (включая `isEdited`, `isDeleted`), `MessageReaction`, `UserDevice`.
 
----
-
-## 4. Функционал чата (версия `1.1.0`), E2EE и файлы (S3)
+## 4. Функционал чата (`v1.0.0`), E2EE и файлы (S3)
 
 - **E2EE + Pure-JS HTTP Fallback (`packages/chat-core/src/crypto/`)**:
   - Реализовано в `crypto.service.ts` + `subtle-fallback.ts` (`getSubtle()`, `isAnyCryptoKey()`, `FallbackCryptoKey` без parameter properties из-за `erasableSyntaxOnly: true`).
   - На HTTPS / localhost используется нативный `window.crypto.subtle`; на незащищённом HTTP в локальной сети (`http://10.14.24.51:5555`) автоматически включается совместимый по JWK/AES-GCM pure-JS фолбэк (`@noble/curves/nist.js`, `@noble/ciphers/aes.js`, `@noble/hashes`, `node-forge`).
   - Расшифрованные ключи кэшируются в `IndexedDB` (`enterprise-chat-keystore`), удаляются при выходе (`LogOut`) или блокировке.
-- **Возможности сообщений и UX (`packages/chat-web`)**:
-  - **Смайлы и реакции**: быстрый пикер эмодзи в `MessageInput.tsx` и реакции под сообщениями (`MessageReaction` + WS `message:react` / `message:reactions`).
-  - **Ответы и цитирование**: `replyTo` хранится внутри зашифрованного JSON-пейлоада сообщения.
+- **Возможности сообщений, групп и UX (`packages/chat-web` & `chat-api`)**:
+  - **Смайлы и реакции**: быстрый пикер эмодзи в `MessageInput.tsx` и реакции под сообщениями (`MessageReaction` + WS `message:react` / `message:reactions`, загрузка вместе с историей).
+  - **Ответы и цитирование**: `replyTo` хранится внутри зашифрованного JSON-пейлоада сообщения и сохраняется при редактировании текста.
   - **Пересылка сообщений (`ForwardModal.tsx`)**: выбор любого чата и галочка «Показывать автора» / «Скрыть автора» (`forwardedFrom` внутри зашифрованного JSON).
-  - **Редактирование и удаление**: WS `message:edit` (`isEdited: true`) и мягкое удаление `message:delete` (`isDeleted: true` с очисткой `ciphertext`, доступно автору и `OWNER`/`ADMIN` группы).
-  - **Real-time появление новых бесед**: при создании приватного/группового чата или добавлении участника `ChatGateway.notifyUsersAboutChat` отправляет `chat:added` в персональную комнату `user:${userId}`.
-  - **Сохранение состояния при F5 и настройки**: активный чат (`ec_active_chat_id`) и черновики ввода (`ec_draft_${chatId}`) сохраняются в `localStorage`; в настройках профиля (`ProfileSettingsPanel.tsx`) добавлен выбор размера шрифта (`--ec-msg-font-size`: `13px`, `14.5px`, `16.5px`); лента сообщений использует `column-reverse` для удержания скролла внизу.
+  - **Редактирование и удаление сообщений**: WS `message:edit` (`isEdited: true`) и мягкое удаление `message:delete` (`isDeleted: true` с подтверждением `window.confirm`, доступно автору и `OWNER`/`ADMIN` группы).
+  - **Управление беседами и участниками в реальном времени**: при создании приватного/группового чата или добавлении участника `ChatGateway.notifyUsersAboutChat` отправляет `chat:added` остальным участникам; при удалении группы владельцем (`DELETE /api/chats/:chatId`) `notifyUsersChatDeleted` рассылает `chat:deleted` всем участникам. В `GroupSettingsModal.tsx` доступно редактирование названия группы, загрузка и очистка аватарки группы (`OWNER`/`ADMIN`) и удаление группы (`OWNER`).
+  - **Умная лента и пагинация (`10 + 10`)**: `GET /api/chats/:chatId/messages?direction=around_unread&limit=10` загружает 10 последних прочитанных и 10 первых непрочитанных сообщений, ставит разделитель «Непрочитанные сообщения» и прокручивает к первому непрочитанному (в том числе после F5); при скролле вверх (`direction=older`) и вниз (`direction=newer`) догружаются остальные сообщения.
+  - **Уведомления и медиа**: синтезатор звуковых оповещений (Web Audio API) + системные `Notification` при новых сообщениях и добавлении в беседу с кнопкой отключения уведомлений по каждому чату (`Bell`/`BellOff` в `ChatHeader.tsx`, `ec_muted_chats`); просмотр любых картинок из чата и аватарок в полноэкранном лайтбоксе (`ImageLightboxHost`); очистка аватарки пользователя и выбор размера шрифта (`--ec-msg-font-size`: `13px`, `14.5px`, `16.5px`) в `ProfileSettingsPanel.tsx`; сохранение активного чата (`ec_active_chat_id`) и черновиков (`ec_draft_${chatId}`) в `localStorage`.
 - **S3 / SeaweedFS (`/chat-attachments/`)**:
-  - Прямая загрузка/скачивание из браузера по Presigned URL; в `nginx.*.conf` настроена обработка `OPTIONS` и CORS для `PUT`/`GET`.
+  - Прямая загрузка/скачивание из браузера по Presigned URL; во всех `nginx*.conf` настроена обработка `OPTIONS` и CORS для `PUT`/`GET`.
 
 ---
 
-## 5. Сборка и деплой
+## 5. Сборка и деплой (версия `1.0.0`)
 
 ### 5.1. Локальная разработка (`docker-compose.dev.yml`)
 
@@ -89,22 +88,22 @@ rm -rf packages/chat-web/dist/* && npm --prefix packages/chat-web run build
 docker compose -f docker-compose.dev.yml up -d --build chat-api
 ```
 
-### 5.2. Релиз для закрытого контура (`docker-compose.embedded.yml`, версия `1.1.0`)
+### 5.2. Релиз для закрытого контура (`docker-compose.embedded.yml`, версия `1.0.0`)
 
 ```bash
 ./build-release.sh
 # На сервере (10.14.24.51, порт CHAT_HTTP_PORT=5175):
-docker load -i dvpchat-images-1.1.0.tar.gz
+docker load -i dvpchat-images-1.0.0.tar.gz
 docker compose -f docker-compose.embedded.yml up -d
 ```
 
 _Примечания_: в `.env` обязательны заглушки `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URI` и `S3_BUCKET`; для `chat-gateway` задано `security_opt: ["seccomp=unconfined"]`.
 
-### 5.3. Релиз для открытого сервера с HTTPS (`docker-compose.standalone.yml`, версия `1.1.0`)
+### 5.3. Релиз для открытого сервера с HTTPS (`docker-compose.standalone.yml`, версия `1.0.0`)
 
 ```bash
-docker build -t dvpchat-api:1.1.0 -f packages/chat-api/Dockerfile ./packages/chat-api
-docker build --build-arg NGINX_CONF=nginx/nginx.standalone.conf -t dvpchat-standalone-gateway:1.1.0 -f packages/chat-web/Dockerfile .
+docker build -t dvpchat-api:1.0.0 -f packages/chat-api/Dockerfile ./packages/chat-api
+docker build --build-arg NGINX_CONF=nginx/nginx.standalone.conf -t dvpchat-standalone-gateway:1.0.0 -f packages/chat-web/Dockerfile .
 # На сервере: выпуск сертификата Certbot и запуск стека по HTTPS (443)
 docker compose -f docker-compose.standalone.yml run --rm -p 80:80 certbot certonly --standalone --cert-name chat-domain --email admin@domain.ru --agree-tos --no-eff-email -d chat.domain.ru
 docker compose -f docker-compose.standalone.yml up -d
@@ -114,5 +113,5 @@ docker compose -f docker-compose.standalone.yml up -d
 
 ## 6. Текущий статус и дальнейшие задачи
 
-- **[Готово]** `chat-api` + `chat-core` + `chat-web` (`v1.1.0`): полный функционал E2EE-мессенджера (реакции, цитаты, пересылка с автором/без, редактирование, удаление, автомиграции PostgreSQL 17, pure-JS HTTP крипто-фолбэк, сборка образов для `embedded` и `standalone` HTTPS).
-- **[В очереди]** `chat-mobile` (React Native / Expo SDK 58): восстановить сборку Android APK после `expo prebuild` (`:react-native-nitro-modules` + Maven mirror), перенести кастомные экраны входа/регистрации (`/api/auth/login`, `/api/auth/register`) и поддержку новых функций сообщений (`1.1.0`).
+- **[Готово]** `chat-api` + `chat-core` + `chat-web` (`v1.0.0`): полный функционал E2EE-мессенджера (реакции, цитаты, пересылка с автором/без, редактирование, удаление, удаление групп, умная лента `10+10`, звуковые/системные уведомления с mute, лайтбокс изображений, автомиграции PostgreSQL 17, pure-JS HTTP крипто-фолбэк, сборка образов для `embedded` и `standalone` HTTPS).
+- **[В очереди]** `chat-mobile` (React Native / Expo SDK 58): восстановить сборку Android APK после `expo prebuild` (`:react-native-nitro-modules` + Maven mirror), перенести кастомные экраны входа/регистрации (`/api/auth/login`, `/api/auth/register`) и поддержку новых функций сообщений (`v1.0.0`).

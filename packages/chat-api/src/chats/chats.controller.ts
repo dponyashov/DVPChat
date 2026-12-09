@@ -47,13 +47,15 @@ export class ChatsController {
     @Param('chatId') chatId: string,
     @CurrentUser() user: User,
     @Query('cursor') cursor?: string,
+    @Query('direction') direction?: 'older' | 'newer' | 'around_unread',
     @Query('limit') limit?: string,
   ) {
     return this.chatsService.getChatMessages(
       chatId,
       user.id,
       cursor,
-      limit ? Number(limit) : 50,
+      direction || 'around_unread',
+      limit ? Number(limit) : 10,
     );
   }
 
@@ -97,5 +99,10 @@ export class ChatsController {
     @CurrentUser() user: User,
   ) {
     return this.chatsService.removeMember(chatId, user.id, targetUserId);
+  }
+
+  @Delete(':chatId')
+  deleteGroup(@Param('chatId') chatId: string, @CurrentUser() user: User) {
+    return this.chatsService.deleteGroupChat(chatId, user.id);
   }
 }
