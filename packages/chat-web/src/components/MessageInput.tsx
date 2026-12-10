@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Paperclip, Send, Smile } from "lucide-react";
+import { Check, Paperclip, Send, Smile, X } from "lucide-react";
 import { ChatCryptoService } from "@chat/core";
 import { ChatApiClient } from "../services/api.client";
 import { type ForwardedPayload } from "./message/message.types";
@@ -50,6 +50,8 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const [text, setText] = useState<string>(
     () => localStorage.getItem(`ec_draft_${chatId}`) || "",
   );
+  const [stagedFile, setStagedFile] = useState<File | null>(null);
+  const [stagedPreviewUrl, setStagedPreviewUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [showEmojis, setShowEmojis] = useState(false);
 
@@ -58,8 +60,23 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const typingTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (!stagedFile || !stagedFile.type.startsWith("image/")) {
+      setStagedPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(stagedFile);
+    setStagedPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [stagedFile]);
+
+  useEffect(() => {
+    setStagedFile(null);
+  }, [chatId]);
+
+  useEffect(() => {
     if (editTarget) {
       setText(editTarget.currentText);
+      setStagedFile(null);
       textareaRef.current?.focus();
     } else {
       setText(localStorage.getItem(`ec_draft_${chatId}`) || "");
@@ -83,10 +100,11 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     e?.preventDefault();
     const trimmed = text.trim();
     const canSubmitEmpty = Boolean(
+      stagedFile ||
       forwardTarget ||
       (editTarget && (editTarget.forwardedMessage || editTarget.attachment)),
     );
-    if ((!trimmed && !canSubmitEmpty) || isReadOnly) return;
+    if ((!trimmed && !canSubmitEmpty) || isReadOnly || uploading) return;
 
     if (editTarget) {
       const payloadJson = JSON.stringify({
@@ -108,24 +126,47 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       return;
     }
 
-    const payloadJson = JSON.stringify({
-      text: trimmed,
-      ...(replyTo ? { replyTo } : {}),
-      ...(forwardTarget ? { forwardedMessage: forwardTarget } : {}),
-    });
-    const { ciphertext, iv } = await cryptoService.encryptMessage(
-      payloadJson,
-      chatAesKey,
-    );
+    setUploading(true);
+    try {
+      let attachmentMeta: any = undefined;
+      if (stagedFile) {
+        const { encryptedBlob, fileKeyBase64, fileIvBase64 } =
+          await cryptoService.encryptFile(stagedFile);
+        const objectKey = await apiClient.uploadEncryptedBlob(encryptedBlob);
+        attachmentMeta = {
+          objectKey,
+          fileName: stagedFile.name || `image-${Date.now()}.png`,
+          mimeType: stagedFile.type || "application/octet-stream",
+          size: stagedFile.size,
+          fileKey: fileKeyBase64,
+          fileIv: fileIvBase64,
+        };
+      }
 
-    setText("");
-    localStorage.removeItem(`ec_draft_${chatId}`);
-    onCancelReply();
-    onCancelForward();
-    setShowEmojis(false);
-    onTyping(false);
+      const payloadJson = JSON.stringify({
+        text: trimmed,
+        ...(replyTo ? { replyTo } : {}),
+        ...(forwardTarget ? { forwardedMessage: forwardTarget } : {}),
+        ...(attachmentMeta ? { attachment: attachmentMeta } : {}),
+      });
 
-    onSendEncrypted({ ciphertext, iv });
+      const { ciphertext, iv } = await cryptoService.encryptMessage(
+        payloadJson,
+        chatAesKey,
+      );
+
+      setText("");
+      setStagedFile(null);
+      localStorage.removeItem(`ec_draft_${chatId}`);
+      onCancelReply();
+      onCancelForward();
+      setShowEmojis(false);
+      onTyping(false);
+
+      onSendEncrypted({ ciphertext, iv });
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -136,48 +177,13 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       if (editTarget) onCancelEdit();
       if (replyTo) onCancelReply();
       if (forwardTarget) onCancelForward();
+      if (stagedFile) setStagedFile(null);
       setShowEmojis(false);
     }
   };
 
-  const uploadAndSendFile = async (file: File) => {
-    if (isReadOnly) return;
-    setUploading(true);
-    try {
-      const { encryptedBlob, fileKeyBase64, fileIvBase64 } =
-        await cryptoService.encryptFile(file);
-      const objectKey = await apiClient.uploadEncryptedBlob(encryptedBlob);
-
-      const payloadJson = JSON.stringify({
-        text: text.trim(),
-        ...(replyTo ? { replyTo } : {}),
-        ...(forwardTarget ? { forwardedMessage: forwardTarget } : {}),
-        attachment: {
-          objectKey,
-          fileName: file.name,
-          mimeType: file.type || "application/octet-stream",
-          size: file.size,
-          fileKey: fileKeyBase64,
-          fileIv: fileIvBase64,
-        },
-      });
-
-      const { ciphertext, iv } = await cryptoService.encryptMessage(
-        payloadJson,
-        chatAesKey,
-      );
-
-      setText("");
-      localStorage.removeItem(`ec_draft_${chatId}`);
-      onCancelReply();
-      onCancelForward();
-      onSendEncrypted({ ciphertext, iv });
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (editTarget) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     for (const item of Array.from(items)) {
@@ -185,7 +191,8 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         const file = item.getAsFile();
         if (file) {
           e.preventDefault();
-          await uploadAndSendFile(file);
+          setStagedFile(file);
+          textareaRef.current?.focus();
           return;
         }
       }
@@ -200,6 +207,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   const isSubmitDisabled =
     (!text.trim() &&
+      !stagedFile &&
       !forwardTarget &&
       !(
         editTarget &&
@@ -218,6 +226,37 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         onCancelEdit={onCancelEdit}
       />
 
+      {stagedFile && (
+        <div className="ec-attachment-preview">
+          {stagedPreviewUrl && (
+            <img
+              src={stagedPreviewUrl}
+              alt={stagedFile.name}
+              className="ec-attachment-thumb"
+            />
+          )}
+          <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
+            <div className="ec-truncate">
+              <strong>
+                {stagedFile.name ||
+                  t("files.clipboardImage", "Изображение из буфера")}
+              </strong>
+            </div>
+            <div style={{ color: "#6b7280", fontSize: 11 }}>
+              {(stagedFile.size / 1024).toFixed(1)} KB
+            </div>
+          </div>
+          <button
+            type="button"
+            className="ec-btn-icon"
+            disabled={uploading}
+            onClick={() => setStagedFile(null)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       <EmojiPickerPopover
         visible={showEmojis}
         onSelect={(emoji) => {
@@ -231,11 +270,12 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           ref={fileInputRef}
           type="file"
           hidden
-          onChange={async (e) => {
+          onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) {
-              await uploadAndSendFile(file);
+              setStagedFile(file);
               e.target.value = "";
+              textareaRef.current?.focus();
             }
           }}
         />

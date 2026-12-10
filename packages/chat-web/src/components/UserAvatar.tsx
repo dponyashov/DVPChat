@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { ChatApiClient } from "../services/api.client";
+import { openImagePreview } from "./ImageLightboxModal";
 
 interface UserAvatarProps {
   displayName: string;
   avatarUrl?: string | null;
   apiClient: ChatApiClient;
   size?: number;
+  disablePreview?: boolean;
 }
 
 export const UserAvatar: React.FC<UserAvatarProps> = ({
@@ -13,6 +15,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   avatarUrl,
   apiClient,
   size = 36,
+  disablePreview = false,
 }) => {
   const [imgSrc, setImgSrc] = useState<string | null>(null);
 
@@ -46,7 +49,20 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
       src={imgSrc}
       alt={displayName}
       className="ec-avatar-img"
-      style={{ width: size, height: size }}
+      style={{
+        width: size,
+        height: size,
+        cursor: disablePreview ? "default" : "zoom-in",
+        position: "relative",
+        zIndex: 2,
+        pointerEvents: "auto",
+      }}
+      onClick={(e) => {
+        if (disablePreview) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openImagePreview(imgSrc, displayName);
+      }}
     />
   ) : (
     <div
