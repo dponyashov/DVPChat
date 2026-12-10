@@ -9,7 +9,11 @@ import { NewChatModal } from "./components/NewChatModal";
 import { GroupSettingsModal } from "./components/GroupSettingsModal";
 import { ForwardModal } from "./components/ForwardModal";
 import { ImageLightboxHost } from "./components/ImageLightboxModal";
-import { MessageBubble, type ForwardData } from "./components/MessageBubble";
+import { MessageList } from "./components/chat/MessageList";
+import {
+  type ForwardData,
+  type ForwardedPayload,
+} from "./components/MessageBubble";
 import {
   MessageInput,
   type EditTarget,
@@ -29,16 +33,18 @@ export const ChatApp: React.FC<ChatAppProps> = ({
 }) => {
   const { t } = useTranslation();
   const engine = useChatEngine(apiUrl, getAccessToken);
+
   const [showNewChat, setShowNewChat] = useState(false);
   const [showGroupSettings, setShowGroupSettings] = useState(false);
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [forwardData, setForwardData] = useState<ForwardData | null>(null);
+  const [pendingForward, setPendingForward] = useState<{
+    chatId: string;
+    payload: ForwardedPayload;
+  } | null>(null);
 
   const appRef = useRef<HTMLDivElement>(null);
-  const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const firstUnreadRef = useRef<HTMLDivElement>(null);
-  const scrolledToUnreadChatRef = useRef<string | null>(null);
   const lastValidChatKeyRef = useRef<{
     chatId: string;
     key: CryptoKey;
@@ -51,50 +57,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({
     }
   }, [engine.unlockedKeys]);
 
-  // Сбрасываем состояния при смене чата
   useEffect(() => {
     setReplyTo(null);
     setEditTarget(null);
-    scrolledToUnreadChatRef.current = null;
   }, [engine.activeChat?.id]);
 
-  // При открытии чата переходим на первое непрочитанное (если есть) или в самый низ
-  useEffect(() => {
-    const chatId = engine.activeChat?.id;
-    const el = messagesContainerRef.current;
-    if (!chatId || !el || engine.messages.length === 0) return;
-
-    if (scrolledToUnreadChatRef.current !== chatId) {
-      scrolledToUnreadChatRef.current = chatId;
-      if (engine.firstUnreadId && firstUnreadRef.current) {
-        requestAnimationFrame(() => {
-          firstUnreadRef.current?.scrollIntoView({
-            behavior: "auto",
-            block: "center",
-          });
-        });
-      } else {
-        el.scrollTop = 0;
-      }
-    }
-  }, [engine.activeChat?.id, engine.messages.length, engine.firstUnreadId]);
-
-  const handleMessagesScroll = () => {
-    const el = messagesContainerRef.current;
-    if (!el) return;
-
-    // В column-reverse scrollTop = 0 в самом низу, и уходит в минус при прокрутке вверх
-    const scrolledFromBottom = Math.abs(el.scrollTop);
-    const distanceToTop =
-      el.scrollHeight - el.clientHeight - scrolledFromBottom;
-
-    if (distanceToTop < 80 && engine.hasMoreOlder) {
-      engine.loadOlderMessages();
-    }
-    if (scrolledFromBottom < 80 && engine.hasMoreNewer) {
-      engine.loadNewerMessages();
-    }
-  };
   if (engine.loading && !engine.profile) {
     return <div className="ec-loading">{t("common.loading")}</div>;
   }
@@ -126,6 +93,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({
     (activeChat && lastValidChatKeyRef.current?.chatId === activeChat.id
       ? lastValidChatKeyRef.current.key
       : null);
+
+  const activeForwardTarget =
+    pendingForward && activeChat?.id === pendingForward.chatId
+      ? pendingForward.payload
+      : null;
 
   const myMembership = activeChat?.members.find((m) => m.userId === profile.id);
   const isGroupAdmin =
@@ -167,58 +139,33 @@ export const ChatApp: React.FC<ChatAppProps> = ({
               onOpenGroupSettings={() => setShowGroupSettings(true)}
             />
 
-            <div
-              className="ec-messages-area"
-              ref={messagesContainerRef}
-              onScroll={handleMessagesScroll}
-            >
-              {[...engine.messages].reverse().map((msg) => {
-                const msgTime = new Date(msg.createdAt).getTime();
-                const isRead = activeChat.members.some(
-                  (m) =>
-                    m.userId !== profile.id &&
-                    m.lastReadAt &&
-                    new Date(m.lastReadAt).getTime() >= msgTime,
-                );
-                const isFirstUnread = msg.id === engine.firstUnreadId;
-
-                return (
-                  <React.Fragment key={msg.id}>
-                    <MessageBubble
-                      message={msg}
-                      currentUserId={profile.id}
-                      isOwn={msg.senderId === profile.id}
-                      canDelete={msg.senderId === profile.id || isGroupAdmin}
-                      isRead={isRead}
-                      chatAesKey={effectiveChatKey}
-                      cryptoService={engine.cryptoService}
-                      apiClient={engine.apiClient}
-                      onReply={(target) => {
-                        setEditTarget(null);
-                        setReplyTo(target);
-                      }}
-                      onEdit={(target) => {
-                        setReplyTo(null);
-                        setEditTarget(target);
-                      }}
-                      onDelete={engine.deleteMessage}
-                      onToggleReaction={engine.toggleReaction}
-                      onForward={setForwardData}
-                    />
-                    {isFirstUnread && (
-                      <div ref={firstUnreadRef} className="ec-unread-divider">
-                        <span>
-                          {t(
-                            "messages.unreadDivider",
-                            "Непрочитанные сообщения",
-                          )}
-                        </span>
-                      </div>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </div>
+            <MessageList
+              activeChat={activeChat}
+              profile={profile}
+              messages={engine.messages}
+              chatAesKey={effectiveChatKey}
+              firstUnreadId={engine.firstUnreadId}
+              hasMoreOlder={engine.hasMoreOlder}
+              hasMoreNewer={engine.hasMoreNewer}
+              isGroupAdmin={Boolean(isGroupAdmin)}
+              cryptoService={engine.cryptoService}
+              apiClient={engine.apiClient}
+              onLoadOlder={engine.loadOlderMessages}
+              onLoadNewer={engine.loadNewerMessages}
+              onReply={(target) => {
+                setEditTarget(null);
+                setPendingForward(null);
+                setReplyTo(target);
+              }}
+              onEdit={(target) => {
+                setReplyTo(null);
+                setPendingForward(null);
+                setEditTarget(target);
+              }}
+              onDelete={engine.deleteMessage}
+              onToggleReaction={engine.toggleReaction}
+              onForward={setForwardData}
+            />
 
             <MessageInput
               chatId={activeChat.id}
@@ -228,6 +175,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({
               apiClient={engine.apiClient}
               replyTo={replyTo}
               onCancelReply={() => setReplyTo(null)}
+              forwardTarget={activeForwardTarget}
+              onCancelForward={() => setPendingForward(null)}
               editTarget={editTarget}
               onCancelEdit={() => setEditTarget(null)}
               onSendEncrypted={engine.sendMessage}
@@ -271,13 +220,12 @@ export const ChatApp: React.FC<ChatAppProps> = ({
           currentUserId={profile.id}
           forwardData={forwardData}
           onClose={() => setForwardData(null)}
-          onConfirmForward={(targetChat, data, includeAuthor) =>
-            engine.forwardMessage(
-              targetChat,
-              { text: data.text, attachment: data.attachment },
-              includeAuthor ? data.originalAuthorName : undefined,
-            )
-          }
+          onSelectTargetChat={(targetChatId, payload) => {
+            setReplyTo(null);
+            setEditTarget(null);
+            setPendingForward({ chatId: targetChatId, payload });
+            engine.setActiveChatId(targetChatId);
+          }}
         />
       )}
 

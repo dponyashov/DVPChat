@@ -736,16 +736,51 @@
   border-radius: 8px;
 }
 
-css .ec-unread-divider {
+.ec-unread-divider {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 12px 0;
-  padding: 4px 12px;
+  margin: 12px 0 8px;
+  align-self: center;
+  width: 100%;
+}
+
+.ec-unread-divider span {
   background: #eff6ff;
   color: #2563eb;
-  border-radius: 12px;
+  border: 1px solid #bfdbfe;
   font-size: 12px;
   font-weight: 600;
+  padding: 3px 14px;
+  border-radius: 12px;
+}
+
+.ec-date-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 14px 0 8px;
   align-self: center;
+}
+
+.ec-date-divider span {
+  background: rgba(107, 114, 128, 0.14);
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 12px;
+  border-radius: 12px;
+}
+
+.ec-forwarded-box {
+  border-left: 3px solid #2563eb;
+  background: rgba(0, 0, 0, 0.04);
+  padding: 6px 10px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+
+.ec-msg-row.own .ec-forwarded-box {
+  border-left-color: #93c5fd;
+  background: rgba(255, 255, 255, 0.14);
 }

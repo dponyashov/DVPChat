@@ -2,18 +2,14 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { type ChatItem } from "../types/chat.types";
-import { type ForwardData } from "./MessageBubble";
+import { type ForwardData, type ForwardedPayload } from "./MessageBubble";
 
 interface ForwardModalProps {
   chats: ChatItem[];
   currentUserId: string;
   forwardData: ForwardData;
   onClose: () => void;
-  onConfirmForward: (
-    targetChat: ChatItem,
-    data: ForwardData,
-    includeAuthor: boolean,
-  ) => Promise<void>;
+  onSelectTargetChat: (targetChatId: string, payload: ForwardedPayload) => void;
 }
 
 export const ForwardModal: React.FC<ForwardModalProps> = ({
@@ -21,11 +17,10 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
   currentUserId,
   forwardData,
   onClose,
-  onConfirmForward,
+  onSelectTargetChat,
 }) => {
   const { t } = useTranslation();
   const [includeAuthor, setIncludeAuthor] = useState(true);
-  const [sending, setSending] = useState(false);
 
   const getChatDisplayTitle = (chat: ChatItem) => {
     if (chat.type === "GROUP") return chat.title || "Group";
@@ -33,15 +28,13 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
     return peer?.user.displayName || "Private Chat";
   };
 
-  const handleSelectChat = async (chat: ChatItem) => {
-    if (sending) return;
-    setSending(true);
-    try {
-      await onConfirmForward(chat, forwardData, includeAuthor);
-      onClose();
-    } finally {
-      setSending(false);
-    }
+  const handleChooseChat = (chat: ChatItem) => {
+    onSelectTargetChat(chat.id, {
+      ...(includeAuthor ? { senderName: forwardData.originalAuthorName } : {}),
+      text: forwardData.text,
+      ...(forwardData.attachment ? { attachment: forwardData.attachment } : {}),
+    });
+    onClose();
   };
 
   return (
@@ -71,7 +64,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             <div
               key={chat.id}
               className="ec-modal-row selectable"
-              onClick={() => handleSelectChat(chat)}
+              onClick={() => handleChooseChat(chat)}
             >
               <span>{getChatDisplayTitle(chat)}</span>
             </div>

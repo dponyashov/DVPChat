@@ -295,8 +295,9 @@ export function useChatActions({
   const forwardMessage = useCallback(
     async (
       targetChat: ChatItem,
-      decryptedPayload: { text?: string; attachment?: any },
+      decryptedPayload: { text: string; attachment?: any },
       authorName?: string,
+      comment = "",
     ) => {
       if (!unlockedKeys || !profile) return;
 
@@ -320,11 +321,14 @@ export function useChatActions({
       }
 
       const forwardJson = JSON.stringify({
-        text: decryptedPayload.text || "",
-        ...(decryptedPayload.attachment
-          ? { attachment: decryptedPayload.attachment }
-          : {}),
-        ...(authorName ? { forwardedFrom: { senderName: authorName } } : {}),
+        text: comment,
+        forwardedMessage: {
+          ...(authorName ? { senderName: authorName } : {}),
+          text: decryptedPayload.text || "",
+          ...(decryptedPayload.attachment
+            ? { attachment: decryptedPayload.attachment }
+            : {}),
+        },
       });
 
       const { ciphertext, iv } = await cryptoService.encryptMessage(

@@ -1,41 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Paperclip, Send, Smile, X, Check } from "lucide-react";
+import { Check, Paperclip, Send, Smile } from "lucide-react";
 import { ChatCryptoService } from "@chat/core";
 import { ChatApiClient } from "../services/api.client";
+import { type ForwardedPayload } from "./message/message.types";
+import { type EditTarget, type ReplyTarget } from "./input/input.types";
+import { InputContextBanner } from "./input/InputContextBanner";
+import { EmojiPickerPopover } from "./input/EmojiPickerPopover";
 
-const QUICK_EMOJIS = [
-  "😀",
-  "😂",
-  "🥰",
-  "😎",
-  "🤔",
-  "👍",
-  "👎",
-  "❤️",
-  "🔥",
-  "🎉",
-  "👏",
-  "🙏",
-  "😢",
-  "😮",
-  "😡",
-  "✅",
-];
-
-export interface ReplyTarget {
-  id: string;
-  senderName: string;
-  textSnippet: string;
-}
-
-export interface EditTarget {
-  id: string;
-  currentText: string;
-  attachment?: any;
-  replyTo?: ReplyTarget | null;
-  forwardedFrom?: { senderName: string } | null;
-}
+export * from "./input/input.types";
 
 interface MessageInputProps {
   chatId: string;
@@ -45,6 +18,8 @@ interface MessageInputProps {
   apiClient: ChatApiClient;
   replyTo: ReplyTarget | null;
   onCancelReply: () => void;
+  forwardTarget: ForwardedPayload | null;
+  onCancelForward: () => void;
   editTarget: EditTarget | null;
   onCancelEdit: () => void;
   onSendEncrypted: (payload: { ciphertext: string; iv: string }) => void;
@@ -63,6 +38,8 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   apiClient,
   replyTo,
   onCancelReply,
+  forwardTarget,
+  onCancelForward,
   editTarget,
   onCancelEdit,
   onSendEncrypted,
@@ -75,6 +52,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   );
   const [uploading, setUploading] = useState(false);
   const [showEmojis, setShowEmojis] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const typingTimeoutRef = useRef<number | null>(null);
@@ -85,45 +63,38 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       textareaRef.current?.focus();
     } else {
       setText(localStorage.getItem(`ec_draft_${chatId}`) || "");
+      if (forwardTarget) textareaRef.current?.focus();
     }
-  }, [chatId, editTarget]);
+  }, [chatId, editTarget, forwardTarget]);
 
   const handleTextChange = (value: string) => {
     setText(value);
     if (!editTarget) {
-      if (value) {
-        localStorage.setItem(`ec_draft_${chatId}`, value);
-      } else {
-        localStorage.removeItem(`ec_draft_${chatId}`);
-      }
+      if (value) localStorage.setItem(`ec_draft_${chatId}`, value);
+      else localStorage.removeItem(`ec_draft_${chatId}`);
     }
 
     onTyping(value.trim().length > 0);
-    if (typingTimeoutRef.current) {
-      window.clearTimeout(typingTimeoutRef.current);
-    }
-    typingTimeoutRef.current = window.setTimeout(() => {
-      onTyping(false);
-    }, 2000);
-  };
-
-  const handleInsertEmoji = (emoji: string) => {
-    handleTextChange(text + emoji);
-    textareaRef.current?.focus();
+    if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = window.setTimeout(() => onTyping(false), 2000);
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const trimmed = text.trim();
-    if (!trimmed || isReadOnly) return;
+    const canSubmitEmpty = Boolean(
+      forwardTarget ||
+      (editTarget && (editTarget.forwardedMessage || editTarget.attachment)),
+    );
+    if ((!trimmed && !canSubmitEmpty) || isReadOnly) return;
 
     if (editTarget) {
       const payloadJson = JSON.stringify({
         text: trimmed,
         ...(editTarget.attachment ? { attachment: editTarget.attachment } : {}),
         ...(editTarget.replyTo ? { replyTo: editTarget.replyTo } : {}),
-        ...(editTarget.forwardedFrom
-          ? { forwardedFrom: editTarget.forwardedFrom }
+        ...(editTarget.forwardedMessage
+          ? { forwardedMessage: editTarget.forwardedMessage }
           : {}),
       });
       const { ciphertext, iv } = await cryptoService.encryptMessage(
@@ -140,6 +111,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     const payloadJson = JSON.stringify({
       text: trimmed,
       ...(replyTo ? { replyTo } : {}),
+      ...(forwardTarget ? { forwardedMessage: forwardTarget } : {}),
     });
     const { ciphertext, iv } = await cryptoService.encryptMessage(
       payloadJson,
@@ -149,6 +121,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     setText("");
     localStorage.removeItem(`ec_draft_${chatId}`);
     onCancelReply();
+    onCancelForward();
     setShowEmojis(false);
     onTyping(false);
 
@@ -162,6 +135,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     } else if (e.key === "Escape") {
       if (editTarget) onCancelEdit();
       if (replyTo) onCancelReply();
+      if (forwardTarget) onCancelForward();
       setShowEmojis(false);
     }
   };
@@ -177,6 +151,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       const payloadJson = JSON.stringify({
         text: text.trim(),
         ...(replyTo ? { replyTo } : {}),
+        ...(forwardTarget ? { forwardedMessage: forwardTarget } : {}),
         attachment: {
           objectKey,
           fileName: file.name,
@@ -195,17 +170,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       setText("");
       localStorage.removeItem(`ec_draft_${chatId}`);
       onCancelReply();
+      onCancelForward();
       onSendEncrypted({ ciphertext, iv });
     } finally {
       setUploading(false);
-    }
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      await uploadAndSendFile(file);
-      e.target.value = "";
     }
   };
 
@@ -230,51 +198,46 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     );
   }
 
+  const isSubmitDisabled =
+    (!text.trim() &&
+      !forwardTarget &&
+      !(
+        editTarget &&
+        (editTarget.forwardedMessage || editTarget.attachment)
+      )) ||
+    uploading;
+
   return (
     <div className="ec-input-area">
-      {(replyTo || editTarget) && (
-        <div className="ec-reply-banner">
-          <div className="ec-reply-banner-content">
-            <strong>
-              {editTarget
-                ? t("messages.editing", "Редактирование")
-                : `${t("messages.replyTo", "Ответ для")} ${replyTo?.senderName}`}
-            </strong>
-            <div className="ec-reply-banner-text">
-              {editTarget ? editTarget.currentText : replyTo?.textSnippet}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="ec-btn-icon"
-            onClick={editTarget ? onCancelEdit : onCancelReply}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
+      <InputContextBanner
+        replyTo={replyTo}
+        forwardTarget={forwardTarget}
+        editTarget={editTarget}
+        onCancelReply={onCancelReply}
+        onCancelForward={onCancelForward}
+        onCancelEdit={onCancelEdit}
+      />
 
-      {showEmojis && (
-        <div className="ec-emoji-popover">
-          {QUICK_EMOJIS.map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              className="ec-emoji-btn"
-              onClick={() => handleInsertEmoji(emoji)}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-      )}
+      <EmojiPickerPopover
+        visible={showEmojis}
+        onSelect={(emoji) => {
+          handleTextChange(text + emoji);
+          textareaRef.current?.focus();
+        }}
+      />
 
       <form className="ec-row" onSubmit={handleSubmit}>
         <input
           ref={fileInputRef}
           type="file"
           hidden
-          onChange={handleFileChange}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              await uploadAndSendFile(file);
+              e.target.value = "";
+            }
+          }}
         />
 
         {!editTarget && (
@@ -315,7 +278,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         <button
           type="submit"
           className="ec-btn-primary"
-          disabled={!text.trim() || uploading}
+          disabled={isSubmitDisabled}
           title={editTarget ? t("common.save") : t("chats.send")}
         >
           {editTarget ? <Check size={18} /> : <Send size={18} />}

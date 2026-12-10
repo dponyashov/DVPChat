@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
 import {
   Check,
@@ -7,54 +7,22 @@ import {
   Download,
   FileText,
   Forward,
-  Pencil,
-  Reply,
-  SmilePlus,
-  Trash2,
 } from "lucide-react";
 import { ChatCryptoService } from "@chat/core";
 import { ChatApiClient } from "../services/api.client";
 import { UserAvatar } from "./UserAvatar";
+import { openImagePreview } from "./ImageLightboxModal";
 import { type EditTarget, type ReplyTarget } from "./MessageInput";
+import {
+  type AttachmentMeta,
+  type ForwardData,
+  type RawMessage,
+} from "./message/message.types";
+import { useDecryptedMessage } from "./message/useDecryptedMessage";
+import { MessageActionsBar } from "./message/MessageActionsBar";
+import { MessageReactionsBar } from "./message/MessageReactionsBar";
 
-const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
-
-export interface MessageReactionItem {
-  id: string;
-  messageId: string;
-  userId: string;
-  emoji: string;
-  user: { id: string; displayName: string };
-}
-
-export interface AttachmentMeta {
-  objectKey: string;
-  fileKey: string;
-  fileIv: string;
-  fileName: string;
-  mimeType: string;
-  size: number;
-}
-
-export interface RawMessage {
-  id: string;
-  chatId: string;
-  senderId: string;
-  ciphertext: string;
-  iv: string;
-  isEdited?: boolean;
-  isDeleted?: boolean;
-  createdAt: string;
-  status?: "sending" | "sent";
-  sender: { id: string; displayName: string; avatarUrl?: string | null };
-  reactions?: MessageReactionItem[];
-}
-
-export interface ForwardData {
-  text: string;
-  attachment?: AttachmentMeta;
-  originalAuthorName: string;
-}
+export * from "./message/message.types";
 
 interface MessageBubbleProps {
   message: RawMessage;
@@ -70,7 +38,6 @@ interface MessageBubbleProps {
   onDelete: (messageId: string) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
   onForward: (data: ForwardData) => void;
-  onPreviewImage?: (src: string, title?: string) => void;
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
@@ -87,100 +54,34 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onDelete,
   onToggleReaction,
   onForward,
-  onPreviewImage,
 }) => {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
-  const [attachment, setAttachment] = useState<AttachmentMeta | null>(null);
-  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
-  const [forwardedFrom, setForwardedFrom] = useState<{
-    senderName: string;
-  } | null>(null);
-  const [decryptedImageUrl, setDecryptedImageUrl] = useState<string | null>(
-    null,
-  );
-  const [decryptError, setDecryptError] = useState(false);
-  const [showReactionPicker, setShowReactionPicker] = useState(false);
+  const {
+    text,
+    attachment,
+    replyTo,
+    forwardedMessage,
+    decryptedImageUrl,
+    forwardedImageUrl,
+    decryptError,
+  } = useDecryptedMessage(message, chatAesKey, cryptoService, apiClient);
 
-  useEffect(() => {
-    if (message.isDeleted) {
-      setText("");
-      setAttachment(null);
-      setDecryptedImageUrl(null);
-      return;
-    }
-
-    let cancelled = false;
-    let objectUrl: string | null = null;
-
-    async function decrypt() {
-      try {
-        const plainJson = await cryptoService.decryptMessage(
-          message.ciphertext,
-          message.iv,
-          chatAesKey,
-        );
-        const parsed = JSON.parse(plainJson);
-        if (cancelled) return;
-
-        setText(parsed.text || "");
-        setReplyTo(parsed.replyTo || null);
-        setForwardedFrom(parsed.forwardedFrom || null);
-        setDecryptError(false);
-
-        if (parsed.attachment) {
-          const meta: AttachmentMeta = parsed.attachment;
-          setAttachment(meta);
-
-          if (meta.mimeType.startsWith("image/")) {
-            const { downloadUrl } = await apiClient.request<{
-              downloadUrl: string;
-            }>(
-              `/api/files/download-url?key=${encodeURIComponent(meta.objectKey)}`,
-            );
-            const res = await fetch(downloadUrl);
-            const blob = await cryptoService.decryptFile(
-              await res.arrayBuffer(),
-              meta.fileKey,
-              meta.fileIv,
-              meta.mimeType,
-            );
-            if (!cancelled) {
-              objectUrl = URL.createObjectURL(blob);
-              setDecryptedImageUrl(objectUrl);
-            }
-          }
-        } else {
-          setAttachment(null);
-        }
-      } catch {
-        if (!cancelled) setDecryptError(true);
-      }
-    }
-
-    decrypt();
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [message, chatAesKey, cryptoService, apiClient]);
-  const handleDownloadFile = async () => {
-    if (!attachment) return;
+  const downloadAttachment = async (meta: AttachmentMeta) => {
     try {
       const { downloadUrl } = await apiClient.request<{ downloadUrl: string }>(
-        `/api/files/download-url?key=${encodeURIComponent(attachment.objectKey)}`,
+        `/api/files/download-url?key=${encodeURIComponent(meta.objectKey)}`,
       );
       const res = await fetch(downloadUrl);
       const blob = await cryptoService.decryptFile(
         await res.arrayBuffer(),
-        attachment.fileKey,
-        attachment.fileIv,
-        attachment.mimeType,
+        meta.fileKey,
+        meta.fileIv,
+        meta.mimeType,
       );
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = attachment.fileName;
+      a.download = meta.fileName;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -188,26 +89,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     }
   };
 
-  // Группируем реакции по emoji
-  const groupedReactions = React.useMemo(() => {
-    const map = new Map<
-      string,
-      { emoji: string; count: number; hasMine: boolean; users: string[] }
-    >();
-    for (const r of message.reactions || []) {
-      const entry = map.get(r.emoji) || {
-        emoji: r.emoji,
-        count: 0,
-        hasMine: false,
-        users: [],
-      };
-      entry.count += 1;
-      if (r.userId === currentUserId) entry.hasMine = true;
-      entry.users.push(r.user.displayName);
-      map.set(r.emoji, entry);
-    }
-    return Array.from(map.values());
-  }, [message.reactions, currentUserId]);
+  const replySnippet =
+    text.slice(0, 80) ||
+    forwardedMessage?.text.slice(0, 80) ||
+    attachment?.fileName ||
+    forwardedMessage?.attachment?.fileName ||
+    "Вложение";
 
   return (
     <div className={`ec-msg-row ${isOwn ? "own" : ""}`}>
@@ -235,13 +122,57 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               <span>🔒 Encrypted message</span>
             ) : (
               <>
-                {forwardedFrom && (
-                  <div className="ec-msg-forwarded">
-                    <Forward size={12} />
-                    <span>
-                      {t("messages.forwardedFrom", "Переслано от")}{" "}
-                      <strong>{forwardedFrom.senderName}</strong>
-                    </span>
+                {forwardedMessage && (
+                  <div className="ec-forwarded-box">
+                    <div className="ec-msg-forwarded">
+                      <Forward size={12} />
+                      <span>
+                        {forwardedMessage.senderName ? (
+                          <>
+                            {t("messages.forwardedFrom", "Переслано от")}{" "}
+                            <strong>{forwardedMessage.senderName}</strong>
+                          </>
+                        ) : (
+                          t("messages.forwardedLabel", "Пересланное сообщение")
+                        )}
+                      </span>
+                    </div>
+
+                    {forwardedImageUrl && (
+                      <img
+                        src={forwardedImageUrl}
+                        alt={forwardedMessage.attachment?.fileName}
+                        className="ec-msg-image"
+                        style={{ cursor: "zoom-in" }}
+                        onClick={() =>
+                          openImagePreview(
+                            forwardedImageUrl,
+                            forwardedMessage.attachment?.fileName,
+                          )
+                        }
+                      />
+                    )}
+
+                    {forwardedMessage.attachment &&
+                      !forwardedMessage.attachment.mimeType.startsWith(
+                        "image/",
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadAttachment(forwardedMessage.attachment!)
+                          }
+                          className="ec-msg-file-btn"
+                        >
+                          <FileText size={18} />
+                          <span>{forwardedMessage.attachment.fileName}</span>
+                          <Download size={16} />
+                        </button>
+                      )}
+
+                    {forwardedMessage.text && (
+                      <div className="ec-msg-text">{forwardedMessage.text}</div>
+                    )}
                   </div>
                 )}
 
@@ -258,12 +189,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
                 {decryptedImageUrl && (
                   <img
-                    style={{ cursor: "zoom-in" }}
                     src={decryptedImageUrl}
                     alt={attachment?.fileName}
                     className="ec-msg-image"
+                    style={{ cursor: "zoom-in" }}
                     onClick={() =>
-                      onPreviewImage?.(decryptedImageUrl, attachment?.fileName)
+                      openImagePreview(decryptedImageUrl, attachment?.fileName)
                     }
                   />
                 )}
@@ -271,7 +202,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 {attachment && !attachment.mimeType.startsWith("image/") && (
                   <button
                     type="button"
-                    onClick={handleDownloadFile}
+                    onClick={() => downloadAttachment(attachment)}
                     className="ec-msg-file-btn"
                   >
                     <FileText size={18} />
@@ -310,124 +241,50 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             </div>
           </div>
 
-          {/* Панель действий над сообщением при наведении */}
           {!message.isDeleted && !decryptError && (
-            <div className="ec-msg-actions">
-              <button
-                type="button"
-                className="ec-msg-action-btn"
-                title={t("messages.react", "Реакция")}
-                onClick={() => setShowReactionPicker((v) => !v)}
-              >
-                <SmilePlus size={14} />
-              </button>
-              <button
-                type="button"
-                className="ec-msg-action-btn"
-                title={t("messages.reply", "Ответить")}
-                onClick={() =>
-                  onReply({
-                    id: message.id,
-                    senderName: message.sender.displayName,
-                    textSnippet:
-                      text.slice(0, 80) || attachment?.fileName || "Вложение",
-                  })
-                }
-              >
-                <Reply size={14} />
-              </button>
-              <button
-                type="button"
-                className="ec-msg-action-btn"
-                title={t("messages.forward", "Переслать")}
-                onClick={() =>
-                  onForward({
-                    text,
-                    attachment: attachment || undefined,
-                    originalAuthorName:
-                      forwardedFrom?.senderName || message.sender.displayName,
-                  })
-                }
-              >
-                <Forward size={14} />
-              </button>
-              {isOwn && (text || attachment) && (
-                <button
-                  type="button"
-                  className="ec-msg-action-btn"
-                  title={t("messages.edit", "Редактировать")}
-                  onClick={() =>
-                    onEdit({
-                      id: message.id,
-                      currentText: text,
-                      attachment: attachment || undefined,
-                      replyTo,
-                      forwardedFrom,
-                    })
-                  }
-                >
-                  <Pencil size={14} />
-                </button>
+            <MessageActionsBar
+              canEdit={Boolean(
+                isOwn && (text || attachment || forwardedMessage),
               )}
-              {canDelete && (
-                <button
-                  type="button"
-                  className="ec-msg-action-btn danger"
-                  title={t("messages.delete", "Удалить")}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        t(
-                          "messages.confirmDelete",
-                          "Вы действительно хотите удалить это сообщение?",
-                        ),
-                      )
-                    ) {
-                      onDelete(message.id);
-                    }
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-
-              {showReactionPicker && (
-                <div className="ec-reaction-picker">
-                  {REACTION_EMOJIS.map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      className="ec-emoji-btn"
-                      onClick={() => {
-                        onToggleReaction(message.id, emoji);
-                        setShowReactionPicker(false);
-                      }}
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+              canDelete={canDelete}
+              onReact={(emoji) => onToggleReaction(message.id, emoji)}
+              onReply={() =>
+                onReply({
+                  id: message.id,
+                  senderName: message.sender.displayName,
+                  textSnippet: replySnippet,
+                })
+              }
+              onForward={() =>
+                onForward({
+                  text: forwardedMessage ? forwardedMessage.text : text,
+                  attachment: forwardedMessage
+                    ? forwardedMessage.attachment
+                    : attachment || undefined,
+                  originalAuthorName:
+                    forwardedMessage?.senderName || message.sender.displayName,
+                })
+              }
+              onEdit={() =>
+                onEdit({
+                  id: message.id,
+                  currentText: text,
+                  attachment: attachment || undefined,
+                  replyTo,
+                  forwardedMessage,
+                })
+              }
+              onDelete={() => onDelete(message.id)}
+            />
           )}
         </div>
 
-        {/* Отображение поставленных реакций под пузырём */}
-        {groupedReactions.length > 0 && !message.isDeleted && (
-          <div className="ec-reactions-list">
-            {groupedReactions.map((r) => (
-              <button
-                key={r.emoji}
-                type="button"
-                title={r.users.join(", ")}
-                className={`ec-reaction-chip ${r.hasMine ? "mine" : ""}`}
-                onClick={() => onToggleReaction(message.id, r.emoji)}
-              >
-                <span>{r.emoji}</span>
-                <span>{r.count}</span>
-              </button>
-            ))}
-          </div>
+        {!message.isDeleted && (
+          <MessageReactionsBar
+            reactions={message.reactions}
+            currentUserId={currentUserId}
+            onToggle={(emoji) => onToggleReaction(message.id, emoji)}
+          />
         )}
       </div>
     </div>
