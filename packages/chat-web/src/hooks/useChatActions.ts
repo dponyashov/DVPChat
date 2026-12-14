@@ -73,6 +73,9 @@ export function useChatActions({
   const [loadingPage, setLoadingPage] = useState(false);
 
   const loadedChatIdRef = useRef<string | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<
+    string | null
+  >(null);
 
   // Загрузка списка бесед при входе
   useEffect(() => {
@@ -454,9 +457,8 @@ export function useChatActions({
 
   const searchUsers = useCallback(
     async (query: string): Promise<SearchUserResult[]> => {
-      if (query.trim().length < 2) return [];
       const res = await apiClient.request<SearchUserResult[]>(
-        `/api/users/search?q=${encodeURIComponent(query)}`,
+        `/api/users/search?q=${encodeURIComponent(query.trim())}`,
       );
       return res.filter((u) => u.publicKey);
     },
@@ -574,6 +576,95 @@ export function useChatActions({
     [apiClient, activeChatId, setChats, setActiveChatId],
   );
 
+  const togglePinChat = useCallback(
+    async (chatId: string) => {
+      const res = await apiClient.request<{
+        chatId: string;
+        pinnedAt: string | null;
+      }>(`/api/chats/${chatId}/pin`, { method: "PATCH" });
+
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === chatId
+            ? {
+                ...c,
+                pinnedAt: res.pinnedAt,
+                members: c.members.map((m) =>
+                  m.userId === profile?.id
+                    ? { ...m, pinnedAt: res.pinnedAt }
+                    : m,
+                ),
+              }
+            : c,
+        ),
+      );
+    },
+    [apiClient, profile?.id, setChats],
+  );
+
+  const togglePinMessage = useCallback(
+    async (messageId: string) => {
+      if (!activeChatId) return;
+      const currentChat = chats.find((c) => c.id === activeChatId);
+      const nextId =
+        currentChat?.pinnedMessageId === messageId ? null : messageId;
+
+      const res = await apiClient.request<{
+        chatId: string;
+        pinnedMessage: RawMessage | null;
+      }>(`/api/chats/${activeChatId}/pinned-message`, {
+        method: "PATCH",
+        body: JSON.stringify({ messageId: nextId }),
+      });
+
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === activeChatId
+            ? {
+                ...c,
+                pinnedMessageId: res.pinnedMessage?.id || null,
+                pinnedMessage: res.pinnedMessage,
+              }
+            : c,
+        ),
+      );
+    },
+    [activeChatId, chats, apiClient, setChats],
+  );
+
+  const jumpToMessage = useCallback(
+    async (messageId: string) => {
+      if (!activeChatId) return;
+
+      const triggerHighlight = () => {
+        setHighlightedMessageId(messageId);
+        window.setTimeout(() => {
+          setHighlightedMessageId((prev) => (prev === messageId ? null : prev));
+        }, 2000);
+      };
+
+      if (messages.some((m) => m.id === messageId)) {
+        triggerHighlight();
+        return;
+      }
+
+      try {
+        const page = await apiClient.request<MessagesPageResponse>(
+          `/api/chats/${activeChatId}/messages?direction=around_message&cursor=${messageId}&limit=10`,
+        );
+        if (page.messages.length > 0) {
+          setMessages(page.messages.map((m) => ({ ...m, status: "sent" })));
+          setHasMoreOlder(Boolean(page.hasMoreOlder));
+          setHasMoreNewer(Boolean(page.hasMoreNewer));
+          triggerHighlight();
+        }
+      } catch (err) {
+        console.error("Failed to jump to message:", err);
+      }
+    },
+    [activeChatId, messages, apiClient, setMessages],
+  );
+
   return {
     activeChatKey,
     hasMoreOlder,
@@ -598,5 +689,9 @@ export function useChatActions({
     changeMemberRole,
     removeGroupMember,
     deleteGroup,
+    togglePinChat,
+    highlightedMessageId,
+    jumpToMessage,
+    togglePinMessage,
   };
 }

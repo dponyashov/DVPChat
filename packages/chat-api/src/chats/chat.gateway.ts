@@ -416,4 +416,21 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       reactions,
     });
   }
+
+  notifyUserChatPinChanged(
+    userId: string,
+    chatId: string,
+    pinnedAt: string | null,
+  ) {
+    this.server
+      .to(`user:${userId}`)
+      .emit('chat:pin_changed', { chatId, pinnedAt });
+  }
+
+  notifyChatPinnedMessage(chatId: string, pinnedMessage: any | null) {
+    this.server.to(`chat:${chatId}`).emit('chat:pinned_message', {
+      chatId,
+      pinnedMessage,
+    });
+  }
 }

@@ -27,12 +27,17 @@ DVPChat/
 │   └── nginx.standalone.conf      # Reverse-proxy для standalone-образа (HTTPS 443 + HTTP 80 Certbot + /auth/)
 └── packages/
     ├── chat-api/                  # Backend: NestJS + Prisma + PostgreSQL 17 + Redis + Socket.IO + S3 (Presigned URLs)
+    │   └── src/chats/
+    │       ├── chats.service.ts   # Тонкий фасад для контроллера и шлюза
+    │       └── services/          # Декомпозиция: chat-rooms.service.ts, chat-membership.service.ts, chat-messages.service.ts
     ├── chat-core/                 # Общая логика: E2EE (Web Crypto + pure-JS HTTP fallback) и i18n (ru.json, en.json)
     ├── chat-web/                  # Frontend: React + TS + Vite (SPA + widget-бандл chat-widget.js) + multi-stage Dockerfile
-    │   └── src/components/
-    │       ├── chat/              # Модули ленты: MessageList.tsx, date.utils.ts
-    │       ├── input/             # Модули ввода: InputContextBanner.tsx, EmojiPickerPopover.tsx, input.types.ts
-    │       └── message/           # Модули пузыря: useDecryptedMessage.ts, MessageActionsBar.tsx, MessageReactionsBar.tsx, message.types.ts
+    │   └── src/
+    │       ├── styles/            # chat.css, auth.css, dialog.css
+    │       └── components/
+    │           ├── chat/          # Модули ленты: MessageList.tsx, PinnedMessageBanner.tsx, date.utils.ts
+    │           ├── input/         # Модули ввода: InputContextBanner.tsx, EmojiPickerPopover.tsx, input.types.ts
+    │           └── message/       # Модули пузыря: useDecryptedMessage.ts, MessageActionsBar.tsx, MessageReactionsBar.tsx, message.types.ts
     └── chat-mobile/               # Mobile: React Native + Expo SDK 58 (в очереди на доработку Android-сборки)
 ```
 
@@ -45,7 +50,7 @@ DVPChat/
 - **`KEYCLOAK`** (Standalone-режим):
   - Кастомный UI входа/регистрации (`packages/chat-web/src/components/KeycloakAuthScreen.tsx` + `src/styles/auth.css`).
   - Бэкенд-прокси `KeycloakAuthController` (`packages/chat-api/src/auth/keycloak-auth.controller.ts`):
-    - `POST /api/auth/register` (`{ email, password, displayName }`): делит `displayName` по пробелу на `firstName` и `lastName`, задаёт `requiredActions: []`, создаёт пользователя через Admin REST API (`chat-backend-client` с ролью `manage-users`) и возвращает токены.
+    - `POST /api/auth/register` (`{ email, password, displayName }`): делит `displayName` по пробелу на `firstName` и `lastName`, задаёт `requiredActions: []`, создаёт пользователя через Admin REST API (`chat-backend-client` с ролью `manage-users`), сохраняет исходное имя/email в `User.username` и возвращает токены.
     - `POST /api/auth/login` (`{ email, password }`): аутентификация через `grant_type=password`.
     - `POST /api/auth/refresh` (`{ refreshToken }`): обновление `accessToken`.
   - `MultiOAuthService` принимает токены Keycloak с обоими `iss`: публичным (`KEYCLOAK_ISSUER`) и внутренним (`http://keycloak:8080/auth/realms/chat`).
@@ -58,28 +63,31 @@ DVPChat/
 
 - Используется образ `postgres:17-alpine` (совместим с инфраструктурой основного приложения).
 - Схема в `packages/chat-api/prisma/schema.prisma`, кастомный путь генерации клиента: `output = "../src/generated/prisma"`.
-- **Миграции**: хранятся в `packages/chat-api/prisma/migrations/` (включая `init` и `add_reactions_and_delete` + `migration_lock.toml` для `postgresql`). Регламент в `prisma-migration.md`.
+- **Миграции**: хранятся в `packages/chat-api/prisma/migrations/` (`init`, `add_reactions_and_delete`, `add_pinned_chats`, `add_pinned_messages_and_username` + `migration_lock.toml` для `postgresql`). Регламент в `prisma-migration.md`.
 - В `packages/chat-api/Dockerfile`:
   - На этапе сборки `src/generated/*` копируется в `dist/generated/` (с созданием алиаса `client.js -> index.js`).
   - При старте контейнера автоматически выполняется `./node_modules/.bin/prisma migrate deploy && node dist/main`.
-- Модели: `User`, `Chat`, `ChatMember`, `Message` (включая `isEdited`, `isDeleted`), `MessageReaction`, `UserDevice`.
+- Модели: `User` (включая `username` для поиска по имени регистрации), `Chat` (включая `pinnedMessageId` со связью `PinnedChatMessage`), `ChatMember` (включая `pinnedAt` для синхронизации закреплённых бесед между устройствами), `Message` (включая `isEdited`, `isDeleted`), `MessageReaction`, `UserDevice`.
 
-## 4. Функционал чата (`v1.0.0`), декомпозиция UI, E2EE и файлы (S3)
+## 4. Функционал чата (`v1.0.0`), декомпозиция UI/API, E2EE и файлы (S3)
 
 - **E2EE + Pure-JS HTTP Fallback (`packages/chat-core/src/crypto/`)**:
   - Реализовано в `crypto.service.ts` + `subtle-fallback.ts` (`getSubtle()`, `isAnyCryptoKey()`, `FallbackCryptoKey` без parameter properties из-за `erasableSyntaxOnly: true`).
   - На HTTPS / localhost используется нативный `window.crypto.subtle`; на незащищённом HTTP в локальной сети (`http://10.14.24.51:5555`) автоматически включается совместимый по JWK/AES-GCM pure-JS фолбэк (`@noble/curves/nist.js`, `@noble/ciphers/aes.js`, `@noble/hashes`, `node-forge`).
   - Расшифрованные ключи кэшируются в `IndexedDB` (`enterprise-chat-keystore`), удаляются при выходе (`LogOut`) или блокировке.
+- **Модульная архитектура бэкенда (`packages/chat-api/src/chats/services/`)**:
+  - `ChatRoomsService`: создание приватных и групповых чатов, `getUserChats` (возвращает `unreadCount`, `pinnedAt` и расшифруемый `pinnedMessage`), обновление настроек и удаление группы (`deleteGroupChat`).
+  - `ChatMembershipService`: проверка прав (`assertMembership`), управление участниками и ролями, `togglePinChat` (`PATCH /api/chats/:chatId/pin` с WS-событием `chat:pin_changed` на все устройства пользователя).
+  - `ChatMessagesService`: пагинация (`around_unread`, `around_message`, `older`, `newer`) и `pinChatMessage` (`PATCH /api/chats/:chatId/pinned-message` с WS-событием `chat:pinned_message`).
 - **Модульная архитектура фронтенда (`packages/chat-web/src/components/`)**:
-  - **`message/`** (`useDecryptedMessage.ts`, `MessageActionsBar.tsx`, `MessageReactionsBar.tsx`, `message.types.ts` + `MessageBubble.tsx`): расшифровка текста, вложений и вложенных пересланных изображений; всплывающая панель действий и реакции под пузырями.
+  - **`message/`** (`useDecryptedMessage.ts`, `MessageActionsBar.tsx`, `MessageReactionsBar.tsx`, `message.types.ts` + `MessageBubble.tsx`): расшифровка текста, вложений и вложенных пересланных изображений; всплывающая панель действий (реакции, закрепление, ответ, пересылка, редактирование, удаление) и реакции под пузырями.
   - **`input/`** (`InputContextBanner.tsx`, `EmojiPickerPopover.tsx`, `input.types.ts` + `MessageInput.tsx`): единый контекстный баннер над полем ввода для ответа, пересылки (`pendingForward`) и редактирования; предпросмотр выбранных файлов и скриншотов из буфера обмена (`stagedFile` + `.ec-attachment-preview`) перед отправкой по кнопке или `Enter`; быстрый пикер эмодзи; сохранение черновиков (`ec_draft_${chatId}`) в `localStorage`.
-  - **`chat/`** (`MessageList.tsx`, `date.utils.ts` + `ChatApp.tsx`): виртуализированная по окну `10 + 10` лента сообщений (`column-reverse`), разделители по календарным дням («Сегодня», «Вчера», дата) и центрированный разделитель «Непрочитанные сообщения» с автопереходом к первому непрочитанному и двусторонней подгрузкой вверх (`direction=older`) и вниз (`direction=newer`).
-- **Возможности сообщений, групп и UX**:
-  - **Смайлы и реакции**: пикер эмодзи при вводе и реакции под сообщениями (`MessageReaction` + WS `message:react` / `message:reactions`, загрузка вместе с историей).
-  - **Ответы и пересылка**: `replyTo` и `forwardedMessage` (с галочкой «Показывать автора» / «Скрыть автора») хранятся внутри зашифрованного JSON-пейлоада; при пересылке пользователь выбирает целевой чат в `ForwardModal.tsx`, после чего пересылаемое сообщение отображается в `InputContextBanner` целевого чата, позволяя отправить его как без текста, так и с собственным комментарием (при редактировании меняется только комментарий, а цитата/репост сохраняются неизменными).
-  - **Редактирование и удаление сообщений**: WS `message:edit` (`isEdited: true`) и мягкое удаление `message:delete` (`isDeleted: true` с подтверждением `window.confirm`, доступно автору и `OWNER`/`ADMIN` группы).
-  - **Управление беседами в реальном времени**: `ChatGateway.notifyUsersAboutChat` рассылает `chat:added` новым участникам; `notifyUsersChatDeleted` рассылает `chat:deleted` всем участникам при удалении группы владельцем (`DELETE /api/chats/:chatId`). В `GroupSettingsModal.tsx` доступны редактирование названия, загрузка и очистка аватарки группы (`OWNER`/`ADMIN`) и удаление группы (`OWNER`).
-  - **Уведомления и медиа**: синтезатор звуковых оповещений (Web Audio API) + системные `Notification` при новых сообщениях и добавлении в беседу с кнопкой отключения уведомлений по каждому чату (`Bell`/`BellOff` в `ChatHeader.tsx`, `ec_muted_chats`); просмотр картинок из чата и любых аватарок (`UserAvatar.tsx` с `z-index: 2` и `pointer-events: auto`) в полноэкранном лайтбоксе (`ImageLightboxHost`); очистка аватарки пользователя и выбор размера шрифта (`--ec-msg-font-size`: `13px`, `14.5px`, `16.5px`) в `ProfileSettingsPanel.tsx`; сохранение активного чата (`ec_active_chat_id`) в `localStorage`.
+  - **`chat/`** (`MessageList.tsx`, `PinnedMessageBanner.tsx`, `date.utils.ts` + `ChatApp.tsx`): плашка закреплённого сообщения вверху чата с переходом и подсветкой сообщения (`jumpToMessage`); лента сообщений (`column-reverse`) с разделителями по календарным дням и центрированным разделителем «Непрочитанные сообщения» с двусторонней подгрузкой вверх и вниз.
+  - **Кастомные диалоги (`ConfirmModalHost.tsx` + `dialog.css`)**: полная замена системных `window.confirm` и `alert` на кастомные модальные окна (`showConfirmDialog`, `showAlertDialog`).
+- **Поиск контактов и управление беседами**:
+  - `UsersService.searchUsers`: при клике в поле поиска (`NewChatModal.tsx`) выводится список всех пользователей провайдера, а при вводе символов фильтруется по `displayName`, исходному `username` (имени при регистрации) и `oauthSub`.
+  - **Закрепление чатов**: кнопка булавки в `ChatListItem.tsx` закрепляет/открепляет беседу в БД (`ChatMember.pinnedAt`), сортируя закреплённые чаты выше остальных с мгновенной синхронизацией на всех устройствах по WebSocket.
+  - **Уведомления и медиа**: синтезатор звуковых оповещений (Web Audio API) + системные `Notification` при новых сообщениях и добавлении в беседу с кнопкой отключения уведомлений по каждому чату (`Bell`/`BellOff` в `ChatHeader.tsx`, `ec_muted_chats`); просмотр картинок из чата и любых аватарок (`UserAvatar.tsx`) в полноэкранном лайтбоксе (`ImageLightboxHost`); очистка аватарки пользователя и выбор размера шрифта (`--ec-msg-font-size`: `13px`, `14.5px`, `16.5px`) в `ProfileSettingsPanel.tsx`; сохранение активного чата (`ec_active_chat_id`) в `localStorage`.
 - **S3 / SeaweedFS (`/chat-attachments/`)**:
   - Прямая загрузка/скачивание из браузера по Presigned URL; во всех `nginx*.conf` настроена обработка `OPTIONS` и CORS для `PUT`/`GET`.
 
@@ -119,5 +127,5 @@ docker compose -f docker-compose.standalone.yml up -d
 
 ## 6. Текущий статус и дальнейшие задачи
 
-- **[Готово]** `chat-api` + `chat-core` + `chat-web` (`v1.0.0`): полный функционал E2EE-мессенджера (декомпозированный UI, предпросмотр файлов и скриншотов из буфера перед отправкой, реакции, цитаты, пересылка через баннер ввода с автором/без и раздельным редактированием комментария, удаление сообщений и групп, умная лента `10+10` с разделителями дат и непрочитанных, звуковые/системные уведомления с mute, лайтбокс изображений и аватарок, автомиграции PostgreSQL 17, pure-JS HTTP крипто-фолбэк, сборка образов для `embedded` и `standalone` HTTPS).
+- **[Готово]** `chat-api` + `chat-core` + `chat-web` (`v1.0.0`): полный функционал E2EE-мессенджера (декомпозированные бэкенд и фронтенд, кастомные диалоги, закрепление чатов и сообщений с переходом, расширенный поиск контактов, предпросмотр файлов/скринов перед отправкой, реакции, цитаты, пересылка через баннер ввода с автором/без и раздельным редактированием комментария, удаление сообщений и групп, умная лента `10+10` с разделителями дат и непрочитанных, звуковые/системные уведомления с mute, лайтбокс изображений и аватарок, автомиграции PostgreSQL 17, pure-JS HTTP крипто-фолбэк, сборка образов для `embedded` и `standalone` HTTPS).
 - **[В очереди]** `chat-mobile` (React Native / Expo SDK 58): восстановить сборку Android APK после `expo prebuild` (`:react-native-nitro-modules` + Maven mirror), перенести кастомные экраны входа/регистрации (`/api/auth/login`, `/api/auth/register`) и поддержку новых функций сообщений (`v1.0.0`).

@@ -12,6 +12,7 @@ import { ChatCryptoService } from "@chat/core";
 import { ChatApiClient } from "../services/api.client";
 import { UserAvatar } from "./UserAvatar";
 import { openImagePreview } from "./ImageLightboxModal";
+import { showAlertDialog } from "./ConfirmModalHost";
 import { type EditTarget, type ReplyTarget } from "./MessageInput";
 import {
   type AttachmentMeta,
@@ -28,11 +29,14 @@ interface MessageBubbleProps {
   message: RawMessage;
   currentUserId: string;
   isOwn: boolean;
+  canPin: boolean;
+  isPinned: boolean;
   canDelete?: boolean;
   chatAesKey: CryptoKey;
   cryptoService: ChatCryptoService;
   apiClient: ChatApiClient;
   isRead?: boolean;
+  onPin: () => void;
   onReply: (target: ReplyTarget) => void;
   onEdit: (target: EditTarget) => void;
   onDelete: (messageId: string) => void;
@@ -44,11 +48,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   message,
   currentUserId,
   isOwn,
+  canPin,
+  isPinned,
   canDelete = isOwn,
   chatAesKey,
   cryptoService,
   apiClient,
   isRead,
+  onPin,
   onReply,
   onEdit,
   onDelete,
@@ -85,7 +92,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      alert(t("common.error"));
+      await showAlertDialog(t("common.error"));
     }
   };
 
@@ -243,11 +250,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
           {!message.isDeleted && !decryptError && (
             <MessageActionsBar
+              canPin={canPin}
+              isPinned={isPinned}
               canEdit={Boolean(
                 isOwn && (text || attachment || forwardedMessage),
               )}
               canDelete={canDelete}
               onReact={(emoji) => onToggleReaction(message.id, emoji)}
+              onPin={onPin}
               onReply={() =>
                 onReply({
                   id: message.id,

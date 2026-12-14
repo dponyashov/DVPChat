@@ -50,28 +50,30 @@ export class UsersService {
   }
 
   // Поиск пользователей для создания приватного чата или добавления в группу
+  // Поиск пользователей (при пустом query возвращает список всех пользователей провайдера)
   async searchUsers(query: string, currentUser: User) {
-    if (!query || query.trim().length < 2) {
-      return [];
-    }
+    const trimmed = (query || '').trim();
 
     return this.prisma.user.findMany({
       where: {
         id: { not: currentUser.id },
-        // Ищем только среди пользователей того же провайдера (Keycloak или External),
-        // чтобы изолировать автономный режим от встроенного
         provider: currentUser.provider,
-        displayName: {
-          contains: query.trim(),
-          mode: 'insensitive',
-        },
+        ...(trimmed.length > 0 && {
+          OR: [
+            { displayName: { contains: trimmed, mode: 'insensitive' } },
+            { username: { contains: trimmed, mode: 'insensitive' } },
+            { oauthSub: { contains: trimmed, mode: 'insensitive' } },
+          ],
+        }),
       },
-      take: 20,
+      orderBy: { displayName: 'asc' },
+      take: 50,
       select: {
         id: true,
         displayName: true,
+        username: true,
         avatarUrl: true,
-        publicKey: true, // Сразу отдаем публичный ключ для E2EE
+        publicKey: true,
       },
     });
   }

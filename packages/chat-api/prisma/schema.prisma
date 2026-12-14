@@ -31,6 +31,7 @@ model User {
   id                  String            @id @default(uuid())
   provider            AuthProvider
   oauthSub            String
+  username            String?           // Исходное имя / логин при регистрации
   displayName         String
   avatarUrl           String?
   language            String            @default("ru")
@@ -52,15 +53,17 @@ model User {
 }
 
 model Chat {
-  id        String       @id @default(uuid())
-  type      ChatType
-  title     String?      // Название (для групп)
-  avatarUrl String?
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  id              String       @id @default(uuid())
+  type            ChatType
+  title           String?
+  avatarUrl       String?
+  pinnedMessageId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
 
-  members   ChatMember[]
-  messages  Message[]
+  pinnedMessage   Message?     @relation("PinnedChatMessage", fields: [pinnedMessageId], references: [id], onDelete: SetNull)
+  members         ChatMember[]
+  messages        Message[]
 }
 
 model ChatMember {
@@ -69,7 +72,8 @@ model ChatMember {
   userId            String
   role              MemberRole @default(MEMBER)
   encryptedGroupKey String?    @db.Text
-  lastReadAt        DateTime   @default(now()) // <-- Время последнего прочтения чата участником
+  lastReadAt        DateTime   @default(now())
+  pinnedAt          DateTime?
   joinedAt          DateTime   @default(now())
 
   chat              Chat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
@@ -78,21 +82,21 @@ model ChatMember {
   @@unique([chatId, userId])
 }
 
-
 model Message {
-  id         String            @id @default(uuid())
-  chatId     String
-  senderId   String
+  id            String            @id @default(uuid())
+  chatId        String
+  senderId      String
 
-  ciphertext String            @db.Text
-  iv         String
-  isEdited   Boolean           @default(false)
-  isDeleted  Boolean           @default(false)
-  createdAt  DateTime          @default(now())
+  ciphertext    String            @db.Text
+  iv            String
+  isEdited      Boolean           @default(false)
+  isDeleted     Boolean           @default(false)
+  createdAt     DateTime          @default(now())
 
-  chat       Chat              @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  sender     User              @relation(fields: [senderId], references: [id])
-  reactions  MessageReaction[]
+  chat          Chat              @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender        User              @relation(fields: [senderId], references: [id])
+  reactions     MessageReaction[]
+  pinnedInChats Chat[]            @relation("PinnedChatMessage")
 
   @@index([chatId, createdAt])
 }

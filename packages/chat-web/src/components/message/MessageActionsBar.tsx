@@ -1,13 +1,25 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Forward, Pencil, Reply, SmilePlus, Trash2 } from "lucide-react";
+import {
+  Forward,
+  Pencil,
+  Pin,
+  PinOff,
+  Reply,
+  SmilePlus,
+  Trash2,
+} from "lucide-react";
+import { showConfirmDialog } from "../ConfirmModalHost";
 
 const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 
 interface MessageActionsBarProps {
+  canPin: boolean;
+  isPinned: boolean;
   canEdit: boolean;
   canDelete: boolean;
   onReact: (emoji: string) => void;
+  onPin: () => void;
   onReply: () => void;
   onForward: () => void;
   onEdit: () => void;
@@ -15,9 +27,12 @@ interface MessageActionsBarProps {
 }
 
 export const MessageActionsBar: React.FC<MessageActionsBarProps> = ({
+  canPin,
+  isPinned,
   canEdit,
   canDelete,
   onReact,
+  onPin,
   onReply,
   onForward,
   onEdit,
@@ -36,6 +51,21 @@ export const MessageActionsBar: React.FC<MessageActionsBarProps> = ({
       >
         <SmilePlus size={14} />
       </button>
+
+      {canPin && (
+        <button
+          type="button"
+          className="ec-msg-action-btn"
+          title={
+            isPinned
+              ? t("messages.unpinMessage", "Открепить сообщение")
+              : t("messages.pinMessage", "Закрепить сообщение")
+          }
+          onClick={onPin}
+        >
+          {isPinned ? <PinOff size={14} color="#2563eb" /> : <Pin size={14} />}
+        </button>
+      )}
 
       <button
         type="button"
@@ -71,17 +101,17 @@ export const MessageActionsBar: React.FC<MessageActionsBarProps> = ({
           type="button"
           className="ec-msg-action-btn danger"
           title={t("messages.delete", "Удалить")}
-          onClick={() => {
-            if (
-              window.confirm(
-                t(
-                  "messages.confirmDelete",
-                  "Вы действительно хотите удалить это сообщение?",
-                ),
-              )
-            ) {
-              onDelete();
-            }
+          onClick={async () => {
+            const confirmed = await showConfirmDialog({
+              title: t("messages.delete", "Удаление сообщения"),
+              message: t(
+                "messages.confirmDelete",
+                "Вы действительно хотите удалить это сообщение?",
+              ),
+              confirmText: t("messages.delete", "Удалить"),
+              danger: true,
+            });
+            if (confirmed) onDelete();
           }}
         >
           <Trash2 size={14} />

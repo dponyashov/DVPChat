@@ -105,4 +105,22 @@ export class ChatsController {
   deleteGroup(@Param('chatId') chatId: string, @CurrentUser() user: User) {
     return this.chatsService.deleteGroupChat(chatId, user.id);
   }
+
+  @Patch(':chatId/pin')
+  togglePin(@Param('chatId') chatId: string, @CurrentUser() user: User) {
+    return this.chatsService.togglePinChat(chatId, user.id);
+  }
+
+  @Patch(':chatId/pinned-message')
+  pinMessage(
+    @Param('chatId') chatId: string,
+    @CurrentUser() user: User,
+    @Body() body: { messageId: string | null },
+  ) {
+    return this.chatsService.pinChatMessage(
+      chatId,
+      user.id,
+      body.messageId ?? null,
+    );
+  }
 }

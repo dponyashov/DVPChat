@@ -9,6 +9,8 @@ import { NewChatModal } from "./components/NewChatModal";
 import { GroupSettingsModal } from "./components/GroupSettingsModal";
 import { ForwardModal } from "./components/ForwardModal";
 import { ImageLightboxHost } from "./components/ImageLightboxModal";
+import { ConfirmModalHost } from "./components/ConfirmModalHost";
+import { PinnedMessageBanner } from "./components/chat/PinnedMessageBanner";
 import { MessageList } from "./components/chat/MessageList";
 import {
   type ForwardData,
@@ -103,6 +105,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({
   const isGroupAdmin =
     activeChat?.type === "GROUP" &&
     (myMembership?.role === "OWNER" || myMembership?.role === "ADMIN");
+  const canPinMessages =
+    activeChat?.type === "PRIVATE" || Boolean(isGroupAdmin);
 
   const peerId =
     activeChat?.type === "PRIVATE"
@@ -116,9 +120,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({
         profile={profile}
         chats={engine.chats}
         activeChatId={activeChat?.id || null}
+        pinnedChatIds={engine.pinnedChatIds}
         onlineUserIds={engine.onlineUserIds}
         apiClient={engine.apiClient}
         onSelectChat={engine.setActiveChatId}
+        onTogglePinChat={engine.togglePinChat}
         onOpenNewChat={() => setShowNewChat(true)}
         onUpdateProfile={engine.updateProfile}
         onUploadAvatar={engine.uploadAvatar}
@@ -139,19 +145,35 @@ export const ChatApp: React.FC<ChatAppProps> = ({
               onOpenGroupSettings={() => setShowGroupSettings(true)}
             />
 
+            <PinnedMessageBanner
+              pinnedMessage={activeChat.pinnedMessage}
+              chatAesKey={effectiveChatKey}
+              cryptoService={engine.cryptoService}
+              canUnpin={canPinMessages}
+              onJumpToMessage={engine.jumpToMessage}
+              onUnpin={() => {
+                if (activeChat.pinnedMessageId) {
+                  engine.togglePinMessage(activeChat.pinnedMessageId);
+                }
+              }}
+            />
+
             <MessageList
               activeChat={activeChat}
               profile={profile}
               messages={engine.messages}
               chatAesKey={effectiveChatKey}
               firstUnreadId={engine.firstUnreadId}
+              highlightedMessageId={engine.highlightedMessageId}
               hasMoreOlder={engine.hasMoreOlder}
               hasMoreNewer={engine.hasMoreNewer}
+              canPinMessages={canPinMessages}
               isGroupAdmin={Boolean(isGroupAdmin)}
               cryptoService={engine.cryptoService}
               apiClient={engine.apiClient}
               onLoadOlder={engine.loadOlderMessages}
               onLoadNewer={engine.loadNewerMessages}
+              onPinMessage={engine.togglePinMessage}
               onReply={(target) => {
                 setEditTarget(null);
                 setPendingForward(null);
@@ -230,6 +252,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({
       )}
 
       <ImageLightboxHost />
+      <ConfirmModalHost />
     </div>
   );
 };

@@ -22,6 +22,8 @@ interface ChatSidebarProps {
   onLogout?: () => void;
   onUploadAvatar: (file: File) => Promise<void>;
   onClearAvatar: () => Promise<void>;
+  pinnedChatIds: string[];
+  onTogglePinChat: (chatId: string) => void;
 }
 
 export const ChatSidebar: React.FC<ChatSidebarProps> = ({
@@ -37,6 +39,8 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onLockChat,
   onLogout,
   onClearAvatar,
+  pinnedChatIds,
+  onTogglePinChat,
 }) => {
   const { t } = useTranslation();
   const [showSettings, setShowSettings] = useState(false);
@@ -119,6 +123,8 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                 isOnline={peerId ? onlineUserIds.has(peerId) : false}
                 apiClient={apiClient}
                 onSelect={onSelectChat}
+                isPinned={pinnedChatIds.includes(chat.id)}
+                onTogglePin={onTogglePinChat}
               />
             );
           })

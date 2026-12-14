@@ -24,10 +24,23 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   const [selected, setSelected] = useState<SearchUserResult[]>([]);
   const [groupTitle, setGroupTitle] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [allUsersLoaded, setAllUsersLoaded] = useState(false);
+
+  const loadUsers = async (q: string) => {
+    const list = await onSearch(q);
+    setResults(list);
+    setAllUsersLoaded(true);
+  };
+
+  const handleInputFocus = () => {
+    if (!allUsersLoaded && results.length === 0) {
+      loadUsers(query);
+    }
+  };
 
   const handleQueryChange = async (val: string) => {
     setQuery(val);
-    setResults(await onSearch(val));
+    await loadUsers(val);
   };
 
   const handleCreate = async () => {
@@ -66,6 +79,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
           placeholder={t("common.search")}
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
+          onFocus={handleInputFocus}
           className="ec-input"
         />
 

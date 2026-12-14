@@ -153,6 +153,10 @@ export class MultiOAuthService {
         displayName,
         avatarUrl: verifiedPayload.picture || null,
         language: this.config.get<string>('DEFAULT_LANGUAGE') || 'ru',
+        username:
+          verifiedPayload.preferred_username ||
+          verifiedPayload.email ||
+          displayName,
       },
     });
   }

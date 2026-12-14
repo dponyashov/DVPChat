@@ -17,13 +17,16 @@ interface MessageListProps {
   messages: RawMessage[];
   chatAesKey: CryptoKey;
   firstUnreadId: string | null;
+  highlightedMessageId: string | null;
   hasMoreOlder: boolean;
   hasMoreNewer: boolean;
+  canPinMessages: boolean;
   isGroupAdmin: boolean;
   cryptoService: ChatCryptoService;
   apiClient: ChatApiClient;
   onLoadOlder: () => void;
   onLoadNewer: () => void;
+  onPinMessage: (messageId: string) => void;
   onReply: (target: ReplyTarget) => void;
   onEdit: (target: EditTarget) => void;
   onDelete: (messageId: string) => void;
@@ -37,13 +40,16 @@ export const MessageList: React.FC<MessageListProps> = ({
   messages,
   chatAesKey,
   firstUnreadId,
+  highlightedMessageId,
   hasMoreOlder,
   hasMoreNewer,
+  canPinMessages,
   isGroupAdmin,
   cryptoService,
   apiClient,
   onLoadOlder,
   onLoadNewer,
+  onPinMessage,
   onReply,
   onEdit,
   onDelete,
@@ -59,6 +65,7 @@ export const MessageList: React.FC<MessageListProps> = ({
     scrolledChatRef.current = null;
   }, [activeChat.id]);
 
+  // Автопрокрутка к первому непрочитанному при открытии чата
   useEffect(() => {
     const el = containerRef.current;
     if (!el || messages.length === 0) return;
@@ -77,6 +84,21 @@ export const MessageList: React.FC<MessageListProps> = ({
       }
     }
   }, [activeChat.id, messages.length, firstUnreadId]);
+
+  // Плавная прокрутка при переходе к закреплённому сообщению
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !highlightedMessageId) return;
+
+    requestAnimationFrame(() => {
+      const targetEl = el.querySelector(
+        `[data-msg-id="${highlightedMessageId}"]`,
+      );
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+  }, [highlightedMessageId, messages]);
 
   const handleScroll = () => {
     const el = containerRef.current;
@@ -112,24 +134,36 @@ export const MessageList: React.FC<MessageListProps> = ({
             new Date(m.lastReadAt).getTime() >= msgTime,
         );
         const isFirstUnread = msg.id === firstUnreadId;
+        const isHighlighted = msg.id === highlightedMessageId;
+        const isPinned = activeChat.pinnedMessageId === msg.id;
 
         return (
           <React.Fragment key={msg.id}>
-            <MessageBubble
-              message={msg}
-              currentUserId={profile.id}
-              isOwn={msg.senderId === profile.id}
-              canDelete={msg.senderId === profile.id || isGroupAdmin}
-              isRead={isRead}
-              chatAesKey={chatAesKey}
-              cryptoService={cryptoService}
-              apiClient={apiClient}
-              onReply={onReply}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              onToggleReaction={onToggleReaction}
-              onForward={onForward}
-            />
+            <div
+              data-msg-id={msg.id}
+              className={
+                isHighlighted ? "ec-msg-highlight-wrap highlighted" : undefined
+              }
+            >
+              <MessageBubble
+                message={msg}
+                currentUserId={profile.id}
+                isOwn={msg.senderId === profile.id}
+                canPin={canPinMessages}
+                isPinned={isPinned}
+                canDelete={msg.senderId === profile.id || isGroupAdmin}
+                isRead={isRead}
+                chatAesKey={chatAesKey}
+                cryptoService={cryptoService}
+                apiClient={apiClient}
+                onPin={() => onPinMessage(msg.id)}
+                onReply={onReply}
+                onEdit={onEdit}
+                onDelete={onDelete}
+                onToggleReaction={onToggleReaction}
+                onForward={onForward}
+              />
+            </div>
 
             {isFirstUnread && (
               <div ref={firstUnreadRef} className="ec-unread-divider">

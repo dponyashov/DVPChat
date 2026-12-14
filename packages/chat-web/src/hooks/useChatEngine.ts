@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { ChatCryptoService } from "@chat/core";
 import { ChatApiClient, type TokenProvider } from "../services/api.client";
 import { KeyStorageService } from "../services/key-storage.service";
@@ -20,7 +20,7 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
 
   const [chats, setChats] = useState<ChatItem[]>([]);
   const [activeChatId, setActiveChatIdState] = useState<string | null>(() =>
-    sessionStorage.getItem(ACTIVE_CHAT_STORAGE_KEY),
+    localStorage.getItem(ACTIVE_CHAT_STORAGE_KEY),
   );
   const [messages, setMessages] = useState<RawMessage[]>([]);
 
@@ -29,9 +29,9 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
       setActiveChatIdState((prev) => {
         const next = typeof value === "function" ? value(prev) : value;
         if (next) {
-          sessionStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, next);
+          localStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, next);
         } else {
-          sessionStorage.removeItem(ACTIVE_CHAT_STORAGE_KEY);
+          localStorage.removeItem(ACTIVE_CHAT_STORAGE_KEY);
         }
         return next;
       });
@@ -79,7 +79,39 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     setActiveChatId(null);
   }, [auth, setActiveChatId]);
 
-  const activeChat = chats.find((c) => c.id === activeChatId) || null;
+  const sortedChats = useMemo(() => {
+    const getPinTime = (c: ChatItem): number | null => {
+      const rawPin =
+        c.pinnedAt !== undefined
+          ? c.pinnedAt
+          : (c.members.find((m) => m.userId === auth.profile?.id)?.pinnedAt ??
+            null);
+      return rawPin ? new Date(rawPin).getTime() : null;
+    };
+
+    const pinned = chats
+      .filter((c) => getPinTime(c) !== null)
+      .sort((a, b) => (getPinTime(b) ?? 0) - (getPinTime(a) ?? 0));
+
+    const regular = chats.filter((c) => getPinTime(c) === null);
+    return [...pinned, ...regular];
+  }, [chats, auth.profile?.id]);
+
+  const pinnedChatIds = useMemo(
+    () =>
+      sortedChats
+        .filter((c) =>
+          Boolean(
+            c.pinnedAt !== undefined
+              ? c.pinnedAt
+              : c.members.find((m) => m.userId === auth.profile?.id)?.pinnedAt,
+          ),
+        )
+        .map((c) => c.id),
+    [sortedChats, auth.profile?.id],
+  );
+
+  const activeChat = sortedChats.find((c) => c.id === activeChatId) || null;
 
   return {
     profile: auth.profile,
@@ -87,7 +119,8 @@ export function useChatEngine(apiUrl: string, getAccessToken: TokenProvider) {
     loading: auth.loading,
     submitPin: auth.submitPin,
     lockChat,
-    chats,
+    chats: sortedChats,
+    pinnedChatIds,
     activeChat,
     messages,
     setActiveChatId,

@@ -3,84 +3,92 @@ import {
   Body,
   ConflictException,
   Controller,
+  HttpCode,
+  HttpStatus,
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AuthProvider } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
 
 @Controller('auth')
 export class KeycloakAuthController {
-  private readonly kcUrl: string;
-  private readonly realm: string;
-  private readonly clientId: string;
-  private readonly clientSecret: string;
+  constructor(
+    private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {}
 
-  constructor(private readonly config: ConfigService) {
-    this.kcUrl =
+  private getKeycloakConfig() {
+    const baseUrl = (
       this.config.get<string>('KEYCLOAK_INTERNAL_URL') ||
-      'http://keycloak:8080/auth';
-    this.realm = this.config.get<string>('KEYCLOAK_REALM') || 'chat';
-    this.clientId =
+      'http://keycloak:8080/auth'
+    ).replace(/\/$/, '');
+    const realm = this.config.get<string>('KEYCLOAK_REALM') || 'chat';
+    const clientId =
       this.config.get<string>('KEYCLOAK_BACKEND_CLIENT_ID') ||
       'chat-backend-client';
-    this.clientSecret =
-      this.config.get<string>('KEYCLOAK_BACKEND_CLIENT_SECRET') || '';
+    const clientSecret = this.config.get<string>(
+      'KEYCLOAK_BACKEND_CLIENT_SECRET',
+    );
+    const frontendClientId =
+      this.config.get<string>('KEYCLOAK_FRONTEND_CLIENT_ID') || 'chat-web';
+
+    return { baseUrl, realm, clientId, clientSecret, frontendClientId };
   }
 
-  private async getServiceToken(): Promise<string> {
+  private async getAdminToken(): Promise<string> {
+    const { baseUrl, realm, clientId, clientSecret } = this.getKeycloakConfig();
     const params = new URLSearchParams({
       grant_type: 'client_credentials',
-      client_id: this.clientId,
-      client_secret: this.clientSecret,
+      client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
     });
 
     const res = await fetch(
-      `${this.kcUrl}/realms/${this.realm}/protocol/openid-connect/token`,
+      `${baseUrl}/realms/${realm}/protocol/openid-connect/token`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: params,
+        body: params.toString(),
       },
     );
 
     if (!res.ok) {
-      throw new UnauthorizedException('Keycloak service account auth failed');
+      throw new UnauthorizedException('Failed to obtain Keycloak admin token');
     }
-    const data = await res.json();
+
+    const data = (await res.json()) as { access_token: string };
     return data.access_token;
   }
 
-  @Post('login')
-  async login(@Body() body: { email: string; password: string }) {
-    const email = (body.email || '').trim().toLowerCase();
-    if (!email || !body.password) {
-      throw new BadRequestException('Email and password are required');
-    }
-
+  private async exchangePasswordForTokens(email: string, password: string) {
+    const { baseUrl, realm, frontendClientId } = this.getKeycloakConfig();
     const params = new URLSearchParams({
       grant_type: 'password',
-      client_id: this.clientId,
-      client_secret: this.clientSecret,
+      client_id: frontendClientId,
       username: email,
-      password: body.password,
-      scope: 'openid profile email',
+      password,
     });
 
     const res = await fetch(
-      `${this.kcUrl}/realms/${this.realm}/protocol/openid-connect/token`,
+      `${baseUrl}/realms/${realm}/protocol/openid-connect/token`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: params,
+        body: params.toString(),
       },
     );
 
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new UnauthorizedException(
-        data.error_description || 'Invalid email or password',
-      );
+      throw new UnauthorizedException('Invalid email or password');
     }
+
+    const data = (await res.json()) as {
+      access_token: string;
+      refresh_token: string;
+      expires_in: number;
+    };
 
     return {
       accessToken: data.access_token,
@@ -91,92 +99,137 @@ export class KeycloakAuthController {
 
   @Post('register')
   async register(
-    @Body() body: { email: string; password: string; displayName?: string },
+    @Body()
+    body: {
+      email?: string;
+      password?: string;
+      displayName?: string;
+    },
   ) {
     const email = (body.email || '').trim().toLowerCase();
-    const displayName = (body.displayName || '').trim() || email.split('@')[0];
+    const password = body.password || '';
+    const displayName = (body.displayName || '').trim();
 
-    if (!email || !email.includes('@')) {
-      throw new BadRequestException('Invalid email');
+    if (!email || !password || displayName.length < 2) {
+      throw new BadRequestException(
+        'Email, password and displayName (min 2 chars) are required',
+      );
     }
-    if (!body.password || body.password.length < 6) {
-      throw new BadRequestException('Password must be at least 6 characters');
-    }
 
-    const adminToken = await this.getServiceToken();
+    const adminToken = await this.getAdminToken();
+    const { baseUrl, realm } = this.getKeycloakConfig();
 
-    const rawName = (body.displayName || '').trim() || email.split('@')[0];
-    const [firstName, ...restParts] = rawName.split(/\s+/);
-    // Если пользователь ввёл только одно слово, подставляем его же в lastName, чтобы Keycloak 24 не считал профиль неполным
-    const lastName = restParts.length > 0 ? restParts.join(' ') : firstName;
+    const parts = displayName.split(/\s+/);
+    const firstName = parts[0] || displayName;
+    const lastName = parts.slice(1).join(' ') || '-';
 
-    const createRes = await fetch(
-      `${this.kcUrl}/admin/realms/${this.realm}/users`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          username: email,
-          email,
-          firstName,
-          lastName,
-          enabled: true,
-          emailVerified: true,
-          requiredActions: [],
-          credentials: [
-            {
-              type: 'password',
-              value: body.password,
-              temporary: false,
-            },
-          ],
-        }),
+    const createRes = await fetch(`${baseUrl}/admin/realms/${realm}/users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
       },
-    );
+      body: JSON.stringify({
+        username: email,
+        email,
+        firstName,
+        lastName,
+        enabled: true,
+        emailVerified: true,
+        requiredActions: [],
+        credentials: [
+          {
+            type: 'password',
+            value: password,
+            temporary: false,
+          },
+        ],
+      }),
+    });
 
     if (createRes.status === 409) {
       throw new ConflictException('User with this email already exists');
     }
+
     if (!createRes.ok) {
-      const err = await createRes.json().catch(() => ({}));
+      const errText = await createRes.text();
       throw new BadRequestException(
-        err.errorMessage || 'Failed to register user in Keycloak',
+        `Keycloak user creation failed: ${errText}`,
       );
     }
 
-    // Сразу логиним пользователя после регистрации и возвращаем токены
-    return this.login({ email, password: body.password });
+    // Получаем ID созданного пользователя из заголовка Location и фиксируем запись в БД
+    const location = createRes.headers.get('location') || '';
+    const oauthSub = location.split('/').pop();
+
+    if (oauthSub) {
+      await this.prisma.user.upsert({
+        where: {
+          provider_oauthSub: {
+            provider: AuthProvider.KEYCLOAK,
+            oauthSub,
+          },
+        },
+        update: {
+          username: `${displayName} (${email})`,
+        },
+        create: {
+          provider: AuthProvider.KEYCLOAK,
+          oauthSub,
+          username: `${displayName} (${email})`,
+          displayName,
+        },
+      });
+    }
+
+    return this.exchangePasswordForTokens(email, password);
+  }
+
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  async login(@Body() body: { email?: string; password?: string }) {
+    const email = (body.email || '').trim().toLowerCase();
+    const password = body.password || '';
+
+    if (!email || !password) {
+      throw new BadRequestException('Email and password are required');
+    }
+
+    return this.exchangePasswordForTokens(email, password);
   }
 
   @Post('refresh')
-  async refresh(@Body() body: { refreshToken: string }) {
+  @HttpCode(HttpStatus.OK)
+  async refresh(@Body() body: { refreshToken?: string }) {
     if (!body.refreshToken) {
-      throw new BadRequestException('Refresh token is required');
+      throw new BadRequestException('refreshToken is required');
     }
 
+    const { baseUrl, realm, frontendClientId } = this.getKeycloakConfig();
     const params = new URLSearchParams({
       grant_type: 'refresh_token',
-      client_id: this.clientId,
-      client_secret: this.clientSecret,
+      client_id: frontendClientId,
       refresh_token: body.refreshToken,
     });
 
     const res = await fetch(
-      `${this.kcUrl}/realms/${this.realm}/protocol/openid-connect/token`,
+      `${baseUrl}/realms/${realm}/protocol/openid-connect/token`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: params,
+        body: params.toString(),
       },
     );
 
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new UnauthorizedException('Session expired');
+      throw new UnauthorizedException('Invalid or expired refresh token');
     }
+
+    const data = (await res.json()) as {
+      access_token: string;
+      refresh_token: string;
+      expires_in: number;
+    };
 
     return {
       accessToken: data.access_token,

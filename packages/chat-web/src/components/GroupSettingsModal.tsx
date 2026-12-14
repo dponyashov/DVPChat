@@ -12,6 +12,7 @@ import {
 import { type ChatItem, type SearchUserResult } from "../types/chat.types";
 import { ChatApiClient } from "../services/api.client";
 import { UserAvatar } from "./UserAvatar";
+import { showConfirmDialog } from "./ConfirmModalHost";
 
 interface GroupSettingsModalProps {
   chat: ChatItem;
@@ -129,16 +130,16 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
   };
 
   const handleDeleteGroup = async () => {
-    if (
-      !window.confirm(
-        t(
-          "groupRoles.confirmDeleteGroup",
-          "Вы уверены, что хотите удалить эту группу для всех участников?",
-        ),
-      )
-    ) {
-      return;
-    }
+    const confirmed = await showConfirmDialog({
+      title: t("groupRoles.deleteGroup", "Удаление группы"),
+      message: t(
+        "groupRoles.confirmDeleteGroup",
+        "Вы уверены, что хотите удалить эту группу для всех участников?",
+      ),
+      confirmText: t("groupRoles.deleteGroup", "Удалить группу"),
+      danger: true,
+    });
+    if (!confirmed) return;
     setBusy(true);
     try {
       await onDeleteGroup(chat.id);

@@ -252,6 +252,43 @@ export function useChatSocket({
       }
     });
 
+    socket.on(
+      "chat:pin_changed",
+      (data: { chatId: string; pinnedAt: string | null }) => {
+        const myId = profileIdRef.current;
+        setChats((prev) =>
+          prev.map((c) =>
+            c.id === data.chatId
+              ? {
+                  ...c,
+                  pinnedAt: data.pinnedAt,
+                  members: c.members.map((m) =>
+                    m.userId === myId ? { ...m, pinnedAt: data.pinnedAt } : m,
+                  ),
+                }
+              : c,
+          ),
+        );
+      },
+    );
+
+    socket.on(
+      "chat:pinned_message",
+      (data: { chatId: string; pinnedMessage: RawMessage | null }) => {
+        setChats((prev) =>
+          prev.map((c) =>
+            c.id === data.chatId
+              ? {
+                  ...c,
+                  pinnedMessageId: data.pinnedMessage?.id || null,
+                  pinnedMessage: data.pinnedMessage,
+                }
+              : c,
+          ),
+        );
+      },
+    );
+
     socketRef.current = socket;
 
     return () => {
