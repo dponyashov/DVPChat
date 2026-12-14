@@ -857,3 +857,54 @@
   box-shadow: 0 0 0 2px #2563eb;
   transition: box-shadow 0.3s ease;
 }
+
+.ec-messages-wrapper {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ec-scroll-bottom-btn {
+  position: absolute;
+  right: 20px;
+  bottom: 16px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #374151;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 15;
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
+}
+
+.ec-scroll-bottom-btn:hover {
+  background: #f3f4f6;
+  transform: translateY(-2px);
+}
+
+.ec-scroll-bottom-badge {
+  position: absolute;
+  top: -8px;
+  right: -4px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

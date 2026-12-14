@@ -47,7 +47,9 @@ export class ChatsController {
     @Param('chatId') chatId: string,
     @CurrentUser() user: User,
     @Query('cursor') cursor?: string,
-    @Query('direction') direction?: 'older' | 'newer' | 'around_unread',
+    @Query('direction')
+    direction?:
+      'older' | 'newer' | 'around_unread' | 'around_message' | 'latest',
     @Query('limit') limit?: string,
   ) {
     return this.chatsService.getChatMessages(

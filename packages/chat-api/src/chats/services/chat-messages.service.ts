@@ -9,7 +9,7 @@ import { ChatGateway } from '../chat.gateway';
 import { ChatMembershipService } from './chat-membership.service';
 
 export type MessagePageDirection =
-  'older' | 'newer' | 'around_unread' | 'around_message';
+  'older' | 'newer' | 'around_unread' | 'around_message' | 'latest';
 
 @Injectable()
 export class ChatMessagesService {
@@ -138,6 +138,22 @@ export class ChatMessagesService {
       return {
         messages: newerAsc.slice(0, limit),
         hasMoreNewer: newerAsc.length > limit,
+      };
+    }
+
+    if (direction === 'latest') {
+      const latestDesc = await this.prisma.message.findMany({
+        where: { chatId },
+        orderBy: { createdAt: 'desc' },
+        take: limit + 1,
+        include: this.messageInclude,
+      });
+
+      return {
+        messages: latestDesc.slice(0, limit).reverse(),
+        hasMoreOlder: latestDesc.length > limit,
+        hasMoreNewer: false,
+        firstUnreadId: null,
       };
     }
 

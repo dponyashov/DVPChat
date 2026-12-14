@@ -173,6 +173,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({
               apiClient={engine.apiClient}
               onLoadOlder={engine.loadOlderMessages}
               onLoadNewer={engine.loadNewerMessages}
+              onJumpToBottom={engine.jumpToBottom}
               onPinMessage={engine.togglePinMessage}
               onReply={(target) => {
                 setEditTarget(null);

@@ -637,10 +637,13 @@ export function useChatActions({
       if (!activeChatId) return;
 
       const triggerHighlight = () => {
-        setHighlightedMessageId(messageId);
+        setHighlightedMessageId(null);
+        requestAnimationFrame(() => {
+          setHighlightedMessageId(messageId);
+        });
         window.setTimeout(() => {
           setHighlightedMessageId((prev) => (prev === messageId ? null : prev));
-        }, 2000);
+        }, 2500);
       };
 
       if (messages.some((m) => m.id === messageId)) {
@@ -664,6 +667,55 @@ export function useChatActions({
     },
     [activeChatId, messages, apiClient, setMessages],
   );
+
+  const jumpToBottom = useCallback(async () => {
+    if (!activeChatId) return;
+
+    setHighlightedMessageId(null);
+    setLoadingPage(true);
+
+    try {
+      const page = await apiClient.request<MessagesPageResponse>(
+        `/api/chats/${activeChatId}/messages?direction=latest&limit=30`,
+      );
+      const latestMsgs = page.messages.map((m) => ({
+        ...m,
+        status: "sent" as const,
+      }));
+
+      if (latestMsgs.length > 0) {
+        const existingIds = new Set(messages.map((m) => m.id));
+        const hasOverlap = latestMsgs.some((m) => existingIds.has(m.id));
+
+        if (hasOverlap) {
+          setMessages((prev) => {
+            const ids = new Set(prev.map((m) => m.id));
+            const added = latestMsgs.filter((m) => !ids.has(m.id));
+            return added.length > 0 ? [...prev, ...added] : prev;
+          });
+        } else {
+          setHasMoreOlder(Boolean(page.hasMoreOlder));
+          setMessages(latestMsgs);
+        }
+      }
+
+      setHasMoreNewer(false);
+      setFirstUnreadId(null);
+      setChats((prev) =>
+        prev.map((c) => (c.id === activeChatId ? { ...c, unreadCount: 0 } : c)),
+      );
+      emitJoinAndRead(activeChatId, false);
+    } finally {
+      setLoadingPage(false);
+    }
+  }, [
+    activeChatId,
+    messages,
+    apiClient,
+    setMessages,
+    setChats,
+    emitJoinAndRead,
+  ]);
 
   return {
     activeChatKey,
@@ -693,5 +745,6 @@ export function useChatActions({
     highlightedMessageId,
     jumpToMessage,
     togglePinMessage,
+    jumpToBottom,
   };
 }

@@ -55,6 +55,8 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
   const [busy, setBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
+  const [allLoaded, setAllLoaded] = useState(false);
+
   useEffect(() => {
     setTitleInput(chat.title || "");
   }, [chat.title]);
@@ -97,16 +99,34 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
     }
   };
 
-  const handleSearch = async (val: string) => {
-    setSearchQuery(val);
-    if (val.trim().length < 2) {
-      setSearchResults([]);
-      return;
-    }
+  const loadCandidateUsers = async (val: string) => {
     const users = await onSearchUsers(val);
     const existingIds = new Set(chat.members.map((m) => m.userId));
     setSearchResults(users.filter((u) => !existingIds.has(u.id)));
+    setAllLoaded(true);
   };
+
+  const handleSearchFocus = () => {
+    if (!allLoaded && searchResults.length === 0) {
+      loadCandidateUsers(searchQuery);
+    }
+  };
+
+  const handleSearch = async (val: string) => {
+    setSearchQuery(val);
+    await loadCandidateUsers(val);
+  };
+
+  // const handleSearch = async (val: string) => {
+  //   setSearchQuery(val);
+  //   if (val.trim().length < 2) {
+  //     setSearchResults([]);
+  //     return;
+  //   }
+  //   const users = await onSearchUsers(val);
+  //   const existingIds = new Set(chat.members.map((m) => m.userId));
+  //   setSearchResults(users.filter((u) => !existingIds.has(u.id)));
+  // };
 
   const handleAdd = async (user: SearchUserResult) => {
     setBusy(true);
@@ -238,6 +258,7 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
               type="text"
               value={searchQuery}
               disabled={busy}
+              onFocus={handleSearchFocus}
               onChange={(e) => handleSearch(e.target.value)}
               placeholder={t("common.search")}
               className="ec-input"
